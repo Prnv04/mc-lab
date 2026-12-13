@@ -1,0 +1,36 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Data and large files
+data/raw/
+data/processed/
+data/cache/
+logs/
+*.ckpt
+*.pt
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node / web
+node_modules/
+.next/
+web/.env*
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+
+# Packaging
+*.egg-info/
+build/
+dist/

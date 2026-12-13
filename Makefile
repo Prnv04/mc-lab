@@ -1,0 +1,37 @@
+# MonteCarlo Lab commands (PLAN.md Section 12). Works with GNU make from Git Bash.
+SHELL := bash
+ifeq ($(OS),Windows_NT)
+PY ?= .venv/Scripts/python
+else
+PY ?= .venv/bin/python
+endif
+export PYTHONPATH := src
+
+.PHONY: setup data data-scratch check-keys test test-all lint push exp all
+
+setup:
+	python -m venv .venv
+	$(PY) -m pip install -r requirements.txt
+
+data:
+	$(PY) -m mclab.data.download --universe dev --what daily,intraday,vix,rates,options,earnings,constituents
+	$(PY) -m mclab.data.clean
+
+data-scratch:
+	$(PY) -m mclab.data.download --universe dev --what daily,intraday,vix,rates,options,earnings,constituents --from-scratch
+	$(PY) -m mclab.data.clean
+
+check-keys:
+	$(PY) scripts/check_keys.py
+
+lint:
+	$(PY) -m ruff check src tests scripts experiments
+
+test:
+	$(PY) -m pytest -q
+
+test-fast:
+	$(PY) -m pytest -q -m "not slow"
+
+push:
+	bash scripts/git_step.sh "$(MSG)"
