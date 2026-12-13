@@ -1,7 +1,7 @@
 # Progress
 
 ## Current state (2026-12-13)
-- **Phase 3 done** (tag `phase-3`). Next: Phase 4 (RL inventory advisor). The full-size E1 run (Phase 2) is still running at idle priority; its tables replace the quick ones when it finishes.
+- **Phase 3 done** (tag `phase-3`). Next: Phase 4 (RL inventory advisor). The full-size E1 run (Phase 2) finished on 2026-12-13; `results/E1/` holds its tables.
 
 ## Done
 ### Phase 0: setup and data
@@ -26,6 +26,7 @@
 - Acceptance:
   - unbiasedness: `tests/test_vr_unbiased.py` and `tests/test_vr_greeks.py`, 142 tests, |z| < 4 for every estimator; the documented exceptions are same-sample control variates, MLMC/MLQMC (bias bounded by the target) and LSMC (low-biased policy, checked against the Bermudan price);
   - efficiency tables render: `results/E1/gain_table.md`, `variance_ratio_table.md`, `rmse_table.md`, `greeks_table.md`, `american_table.md`;
+  - full E1 run (2^14 paths, 100 replications, 5 seeds), largest wall-clock gains: control variate on the arithmetic Asian 334 +/- 114, Neyman stratification on the digital 137 +/- 24, RQMC-PCA on the arithmetic Asian 106 +/- 37, Latin hypercube on the ATM call 50 +/- 15, cross-entropy IS on the 10-day tail 31 +/- 6, conditional MC on the Heston call 20 +/- 6; for Greeks, finite differences with common random numbers gain 466 +/- 107 (call delta) over independent draws, and the likelihood ratio 484 +/- 116 on the digital delta;
   - QMC slope: `results/E2/slopes_table.md`, RMSE vs N slope -1.06 +/- 0.05 (bridge) and -0.98 +/- 0.07 (PCA) on the ATM call, -0.94 +/- 0.06 and -1.04 +/- 0.06 on the arithmetic Asian, against -0.51 +/- 0.04 and -0.47 +/- 0.02 for plain MC (5 seeds).
 
 ### Phase 3: calibration, forecasting and accuracy
@@ -55,11 +56,11 @@
 - 2026-12-13: the Volatility project runs heavy jobs today (TAQ, EGARCH). Until they finish, this repo keeps simulations small and treats `D:\Projects\Data` strictly as read-only (it writes only inside this repo). Re-run `python -m mclab.data.audit` after TAQ finishes: its monthly files were still being added (last month present at import: 2025-01; later months appeared afterwards).
 
 - Phase 2: the 1-day tail problem uses the level 0.9 (a 10% drop, p = 0.0028) instead of 0.7, which is unreachable in one day at 60% vol; a separate `tail_rare` (p = 4.7e-9) shows where plain MC sees no events (its gains are n/a).
-- Phase 2: E1 reports two tables. `gain_table.md` is the wall-clock gain PLAN.md asks for; `variance_ratio_table.md` is the variance ratio at equal paths. They differ because several methods (stratified, RQMC, Hermite CV, MLMC) pay Python overhead per estimate, which dominates on the cheap one-step problems; the tail problems in particular show variance gains of 2 to 169 but wall-clock gains below 1 for everything except importance sampling.
+- Phase 2: E1 reports two tables. `gain_table.md` is the wall-clock gain PLAN.md asks for; `variance_ratio_table.md` is the variance ratio at equal paths. They differ because several methods (stratified, RQMC, Hermite CV, MLMC) pay Python overhead per estimate, which dominates on the cheap one-step problems; the tail problems in particular show variance ratios up to 50 (Neyman) but wall-clock gains of about 1 or below for everything except importance sampling (20 to 31).
 - Phase 2: every timed method gets an untimed warm-up call first; without it, numba compilation landed in the first timing and gave spurious gains (e.g. 39 +/- 84 for antithetic on the ATM call, 1.7 +/- 0.8 with warm-up).
 - Phase 2: MLMC/MLQMC estimate the weak order alpha from the level means (Giles 2008) instead of assuming 1; full-truncation Euler on the Feller-violating Heston set converges at alpha about 0.6 to 1.3. MLQMC now meets its target at eps = 0.08 and 0.04, and is slightly over at eps = 0.02 (RMSE 0.024, `results/E2/mlmc_cost.csv`).
-- Phase 2: MLMC on Heston has a variance ratio of 7.8 but a wall-clock gain of 0.27, because plain MC there uses the 32-step QE scheme while MLMC runs Euler; its fair comparison is the cost-vs-accuracy curve `results/E2/mlmc_cost.png`.
-- Phase 2: LSMC is compared with the Bermudan price on its 50 exercise dates (binomial 4.47787) as well as the American price (4.48669); the remaining -0.026 (-0.020 with the European control variate) is the low bias of the fitted policy.
+- Phase 2: MLMC on Heston has a variance ratio of 7.7 but a wall-clock gain of 0.21, because plain MC there uses the 32-step QE scheme while MLMC runs Euler; its fair comparison is the cost-vs-accuracy curve `results/E2/mlmc_cost.png`.
+- Phase 2: LSMC is compared with the Bermudan price on its 50 exercise dates (binomial 4.47787) as well as the American price (4.48669); the remaining -0.013 (the same with the European control variate, which gains 1.3 in efficiency) is the low bias of the fitted policy (full E1 run; the quick run showed -0.026).
 - Phase 2: numba's on-disk cache is off; two processes reading and writing it on the exFAT drive crashed a run. Compilation costs about 1 s per process.
 - Phase 2: torch is the CPU build (`--index-url https://download.pytorch.org/whl/cpu`).
 
@@ -71,11 +72,11 @@
 
 ## Open questions
 - E4 at 10:00: HAR-RV-IV coverage is slightly low at every level (0.48 / 0.77 / 0.93 against 0.50 / 0.80 / 0.95) and its PIT chi-square rejects uniformity (p = 0.001), while the variance level is right (E[y^2] / E[sigma^2] = 1.01). The shape, not the scale, is off early in the session. Candidate fixes for the Phase 5 E4 run: seasonality from 5-minute rather than 1-minute returns, and a shape fitted per horizon on the calibration sessions.
-- Cross-entropy importance sampling on the Heston call has a variance ratio of 0.004 (it is much worse than plain MC): the tilt fitted on all 64 Heston normals degenerates. It is unbiased, so it is reported as is; restricting the tilt to the price normals is a possible Phase 5 fix.
+- Cross-entropy importance sampling on the Heston call has a variance ratio of 0.011 in the full E1 run (it is much worse than plain MC): the tilt fitted on all 64 Heston normals degenerates. It is unbiased, so it is reported as is; restricting the tilt to the price normals is a possible Phase 5 fix.
 - `make` is not installed on this Windows machine. Every Makefile target is a plain command; GNU make can be installed (`winget install ezwinports.make`) if the owner wants `make ...` to work.
 
 ## Next step
 - Phase 4: RL inventory advisor (environment with the hard `B_max` budget constraint, simulator from the Phase 3 forecasts, policies).
-- When the full E1 run finishes: commit the updated `results/E1/`. After TAQ finishes: `python -m mclab.data.audit`.
+- After TAQ finishes in the Volatility project: `python -m mclab.data.audit`.
 
 ## Push log
