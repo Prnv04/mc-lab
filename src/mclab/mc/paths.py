@@ -104,7 +104,7 @@ def brownian_increments(Z: np.ndarray, times: np.ndarray, construction: Construc
     raise ValueError(f"unknown construction {construction!r}")
 
 
-@njit(parallel=True, cache=True)
+@njit(parallel=True, cache=False)  # disk cache races between processes on exFAT
 def _bridge_kernel(Z, idx, left, right, wl, wr, sd):  # pragma: no cover - compiled
     """Brownian-bridge increments, one path per parallel iteration."""
     n, m = Z.shape
@@ -121,7 +121,7 @@ def _bridge_kernel(Z, idx, left, right, wl, wr, sd):  # pragma: no cover - compi
     return out
 
 
-@njit(parallel=True, cache=True)
+@njit(parallel=True, cache=False)  # disk cache races between processes on exFAT
 def _exp_cumsum(S0, a, c, X):  # pragma: no cover - compiled
     """Prices ``S0 * exp(cumsum(a_k + c_k X[:, k]))`` with ``S0`` in column 0, fused in one pass."""
     n, m = X.shape
