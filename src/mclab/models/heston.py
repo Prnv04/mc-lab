@@ -29,7 +29,7 @@ from mclab.models.base import Innovation
 BOUNDS = {"v0": (1e-4, 1.5), "kappa": (0.05, 15.0), "theta": (1e-4, 1.5), "xi": (0.01, 3.0), "rho": (-0.99, 0.5)}
 
 
-def chain_quotes(chain: pd.DataFrame, spot: float, asof: pd.Timestamp, min_days: int = 7, max_days: int = 400,
+def chain_quotes(chain: pd.DataFrame, spot: float, asof: pd.Timestamp, min_days: int = 21, max_days: int = 400,
                  moneyness: tuple[float, float] = (0.8, 1.2)) -> pd.DataFrame:
     """Out-of-the-money options with two-sided quotes, as (T, K, kind, mid, iv) rows."""
     c = chain.copy()
@@ -60,6 +60,8 @@ class ChainFit:
 def calibrate_to_chain(q: pd.DataFrame, spot: float, r: float, div: float = 0.0, N: int = 512,
                        x0: HestonParams | None = None) -> ChainFit:
     """Fit (v0, kappa, theta, xi, rho) to the quotes; residuals are price errors divided by BS vega."""
+    if len(q) < 10:
+        raise ValueError(f"only {len(q)} usable quotes; need at least 10 to calibrate Heston")
     vega = np.array([an.bs_greeks(spot, K, T, r, iv, div, kind).vega
                      for T, K, kind, iv in zip(q["T"], q["K"], q["kind"], q["iv"], strict=True)])
     vega = np.maximum(vega, 1e-3 * spot * np.sqrt(q["T"].to_numpy()))

@@ -75,12 +75,27 @@ def intraday(symbol: str, interval: str, period: str) -> pd.DataFrame:
     return df.drop_duplicates("timestamp").sort_values("timestamp").reset_index(drop=True)
 
 
-def option_chains(symbol: str, max_expiries: int = 12) -> pd.DataFrame:
-    """Snapshot of the nearest option expiries (calls and puts) with bid/ask/IV."""
+def pick_expiries(expiries: list[str], today: pd.Timestamp, n_short: int = 4, max_days: int = 400) -> list[str]:
+    """Expiries spread over the term structure: the ``n_short`` nearest within 30 days, then the
+    first expiry of each later calendar month up to ``max_days`` (Heston calibration needs maturities
+    across the curve to identify kappa and theta, not only weeklies)."""
+    dt = sorted(pd.Timestamp(e) for e in expiries)
+    days = [(d - today.normalize()).days for d in dt]
+    short = [d for d, n in zip(dt, days, strict=True) if 0 < n <= 30][:n_short]
+    later, seen = [], set()
+    for d, n in zip(dt, days, strict=True):
+        if 30 < n <= max_days and (d.year, d.month) not in seen:
+            seen.add((d.year, d.month))
+            later.append(d)
+    return [d.strftime("%Y-%m-%d") for d in short + later]
+
+
+def option_chains(symbol: str) -> pd.DataFrame:
+    """Snapshot of option expiries across the term structure (calls and puts) with bid/ask/IV."""
     tk = yf.Ticker(symbol)
     expiries = retry(lambda: tk.options, f"yfinance options {symbol}")
     frames = []
-    for exp in list(expiries)[:max_expiries]:
+    for exp in pick_expiries(list(expiries), pd.Timestamp.now(tz="UTC").tz_localize(None)):
         ch = retry(lambda e=exp: tk.option_chain(e), f"yfinance chain {symbol} {exp}")
         for kind, part in (("call", ch.calls), ("put", ch.puts)):
             p = part.copy()

@@ -829,10 +829,10 @@
       "updated_utc": "2026-12-13T09:57:18Z"
     },
     "options_snapshot_2026-12-13": {
-      "checksum": "f6f15decf5087edd",
+      "checksum": "5801fdb0c5ce44a3",
       "note": "delayed quotes; one snapshot per day builds history over time",
       "path": "data/raw/yfinance/options",
-      "rows": 10791,
+      "rows": 12909,
       "source": "yfinance",
       "symbols": [
         "AAPL",
@@ -842,7 +842,7 @@
         "NVDA",
         "SPY"
       ],
-      "updated_utc": "2026-12-13T10:05:40Z"
+      "updated_utc": "2026-12-13T17:01:46Z"
     },
     "rates_dgs3mo": {
       "checksum": "2c1a21f594afa258",
