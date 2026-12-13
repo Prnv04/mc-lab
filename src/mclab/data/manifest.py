@@ -1,0 +1,50 @@
+"""Read and update ``data/manifest.json`` (committed; describes every dataset)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parents[3]
+MANIFEST = ROOT / "data" / "manifest.json"
+
+
+def frame_checksum(df: pd.DataFrame) -> str:
+    """Order-independent-of-file-layout checksum of a frame's values (sha256, 16 hex)."""
+    h = hashlib.sha256(pd.util.hash_pandas_object(df, index=False).to_numpy().tobytes())
+    return h.hexdigest()[:16]
+
+
+def load() -> dict[str, Any]:
+    if MANIFEST.exists():
+        return json.loads(MANIFEST.read_text(encoding="utf-8"))
+    return {"datasets": {}}
+
+
+def record(name: str, df: pd.DataFrame, path: Path, source: str, **extra: Any) -> dict[str, Any]:
+    """Store one dataset's entry (source, symbols, date range, rows, checksum)."""
+    man = load()
+    entry: dict[str, Any] = {
+        "source": source,
+        "path": path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else str(path),
+        "rows": int(len(df)),
+        "checksum": frame_checksum(df),
+        "updated_utc": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    for col in ("date", "timestamp"):
+        if col in df.columns and len(df):
+            entry["start"] = str(pd.Timestamp(df[col].min()))
+            entry["end"] = str(pd.Timestamp(df[col].max()))
+            break
+    if "symbol" in df.columns:
+        entry["symbols"] = sorted(map(str, df["symbol"].unique()))
+    entry.update(extra)
+    man["datasets"][name] = entry
+    MANIFEST.parent.mkdir(parents=True, exist_ok=True)
+    MANIFEST.write_text(json.dumps(man, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return entry

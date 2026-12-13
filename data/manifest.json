@@ -1,0 +1,113 @@
+{
+  "datasets": {
+    "existing/daily_ohlcv": {
+      "checksum": "126b1fec3a3d1ac6",
+      "end": "2026-11-27 00:00:00",
+      "notes": [
+        "Yahoo, auto_adjust=True (split and dividend adjusted)"
+      ],
+      "origin": "raw/stocks_ohlcv.parquet + raw/spy_ohlcv.parquet",
+      "path": "data/raw/existing/daily_ohlcv.parquet",
+      "rows": 40602,
+      "source": "owner_volatility_project",
+      "start": "2000-01-03 00:00:00",
+      "symbols": [
+        "AAPL",
+        "AMZN",
+        "JPM",
+        "MSFT",
+        "NVDA",
+        "SPY"
+      ],
+      "updated_utc": "2026-12-13T09:57:18Z"
+    },
+    "existing/earnings_dates": {
+      "checksum": "94644e8f6a8a5415",
+      "end": "2026-11-17 00:00:00",
+      "notes": [
+        "past announcement dates only; upcoming dates come from yfinance"
+      ],
+      "origin": "raw_part2/events/earnings.parquet (IBES/Compustat)",
+      "path": "data/raw/existing/earnings_dates.parquet",
+      "rows": 651,
+      "source": "owner_volatility_project",
+      "start": "1992-01-10 00:00:00",
+      "symbols": [
+        "AAPL",
+        "AMZN",
+        "JPM",
+        "MSFT",
+        "NVDA"
+      ],
+      "updated_utc": "2026-12-13T09:57:19Z"
+    },
+    "existing/implied_vol_summary": {
+      "checksum": "0056ceed88cf7bd2",
+      "end": "2025-08-29 00:00:00",
+      "notes": [
+        "IV at 10/30/60/91 days, skew, slope; not full chains"
+      ],
+      "origin": "raw_part2/optionm/*.parquet (OptionMetrics)",
+      "path": "data/raw/existing/implied_vol_summary.parquet",
+      "rows": 41026,
+      "source": "owner_volatility_project",
+      "start": "1996-01-04 00:00:00",
+      "symbols": [
+        "AAPL",
+        "AMZN",
+        "JPM",
+        "MSFT",
+        "NVDA",
+        "SPY"
+      ],
+      "updated_utc": "2026-12-13T09:57:19Z"
+    },
+    "existing/rates_dgs3mo": {
+      "checksum": "36bace8fb207b104",
+      "end": "2026-12-09 00:00:00",
+      "notes": [
+        "FRED DGS3MO in percent; bond holidays dropped"
+      ],
+      "origin": "raw/fred_yields.parquet + latest raw_live pull",
+      "path": "data/raw/existing/rates_dgs3mo.parquet",
+      "rows": 6737,
+      "source": "owner_volatility_project",
+      "start": "2000-01-03 00:00:00",
+      "updated_utc": "2026-12-13T09:57:19Z"
+    },
+    "existing/rv_5min_taq": {
+      "checksum": "04730a7f9d5a6d3e",
+      "end": "2025-01-31 00:00:00",
+      "notes": [
+        "daily realized variance from 5-minute TAQ returns; no raw bars"
+      ],
+      "origin": "raw_part2/taq_rv/*.parquet (TAQ 5-minute realized measures)",
+      "path": "data/raw/existing/rv_5min_taq.parquet",
+      "rows": 32304,
+      "source": "owner_volatility_project",
+      "start": "2003-09-10 00:00:00",
+      "symbols": [
+        "AAPL",
+        "AMZN",
+        "JPM",
+        "MSFT",
+        "NVDA",
+        "SPY"
+      ],
+      "updated_utc": "2026-12-13T09:57:19Z"
+    },
+    "existing/vix_family": {
+      "checksum": "16abc4b63d90d6a4",
+      "end": "2026-12-11 00:00:00",
+      "notes": [
+        "CBOE daily closes; VIX9D from 2011, VVIX from 2007"
+      ],
+      "origin": "raw_part2/market_extra.parquet",
+      "path": "data/raw/existing/vix_family.parquet",
+      "rows": 9336,
+      "source": "owner_volatility_project",
+      "start": "1990-01-02 00:00:00",
+      "updated_utc": "2026-12-13T09:57:18Z"
+    }
+  }
+}
