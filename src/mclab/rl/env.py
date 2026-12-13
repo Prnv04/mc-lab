@@ -104,11 +104,12 @@ class State:
     b: np.ndarray
     S_open: float
     spent: np.ndarray
+    rv: np.ndarray | None = None  # realized variance of log returns so far
 
     @classmethod
     def start(cls, spec: Spec, day: Day, P: int) -> State:
         return cls(0, np.full(P, day.S0), np.full(P, spec.q0, dtype=np.int64), np.full(P, float(spec.B_max)),
-                   day.S0, np.zeros(P))
+                   day.S0, np.zeros(P), np.zeros(P))
 
 
 def step(spec: Spec, day: Day, st: State, u: np.ndarray, eps: np.ndarray,
@@ -139,7 +140,8 @@ def step(spec: Spec, day: Day, st: State, u: np.ndarray, eps: np.ndarray,
     pnl = pnl - terminal_cost
     exp_pnl = exp_pnl - terminal_cost
     r = (pnl if reward == "realized" else exp_pnl) - risk
-    nxt = State(t + 1, S_new, q_new, b_new, st.S_open, st.spent + spend)
+    rv = (np.zeros_like(S) if st.rv is None else st.rv) + np.log(S_new / S) ** 2
+    nxt = State(t + 1, S_new, q_new, b_new, st.S_open, st.spent + spend, rv)
     return nxt, {"u": u, "reward": r, "pnl": pnl, "cost": c + terminal_cost, "risk": risk, "spend": spend}
 
 
