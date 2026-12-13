@@ -43,7 +43,7 @@ def measure(name: str, method: Method, problem: Any, n_paths: int, n_rep: int, s
             exact: float | None = None, **opts: Any) -> Efficiency:
     """Variance, mean time, bias and RMSE over ``n_rep`` independent replications."""
     exact = problem.exact if exact is None else exact
-    run(method, problem, min(n_paths, 1024), seed + 7919, **opts)  # untimed warm-up (JIT, caches, imports)
+    run(method, problem, min(n_paths, 4096), seed + 7919, **opts)  # untimed warm-up (JIT, caches, imports)
     ests = [run(method, problem, n_paths, s, **opts) for s in split_seeds(seed, n_rep)]
     vals = np.array([e.value for e in ests])
     times = np.array([e.wall_time for e in ests])

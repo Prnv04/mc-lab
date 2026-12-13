@@ -84,7 +84,7 @@ def importance(problem: Any, n_paths: int, seed: int, how: Literal["ghs", "ce"] 
         if how == "ghs":
             theta = ghs_theta(problem)
         else:
-            n_pilot = max(int(n_paths * pilot_frac), 1200)
+            n_pilot = min(max(int(n_paths * pilot_frac), 1200), n_paths // 2)
             theta = ce_theta(problem, n_pilot, s_pilot)
     Z = rng.pseudo_normals(n_paths - n_pilot, problem.dims, s_main)
     return problem.value(Z + theta) * likelihood_ratio(Z, theta)
