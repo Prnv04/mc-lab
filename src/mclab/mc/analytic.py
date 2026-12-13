@@ -218,3 +218,21 @@ def gbm_tail_prob(S: float, K: float, T: float, mu: float, sigma: float, q: floa
     """``P(S_T < K)`` for ``dS/S = (mu - q) dt + sigma dW``."""
     z = (np.log(K / S) - (mu - q - 0.5 * sigma**2) * T) / (sigma * np.sqrt(T))
     return float(ndtr(z))
+
+
+# ------------------------------------------------------------ American put
+def american_put_binomial(S: float, K: float, T: float, r: float, sigma: float, q: float = 0.0,
+                          n_steps: int = 10_000) -> float:
+    """American put on a Cox-Ross-Rubinstein tree (reference for LSMC)."""
+    dt = T / n_steps
+    u = np.exp(sigma * np.sqrt(dt))
+    d = 1 / u
+    disc = np.exp(-r * dt)
+    p = (np.exp((r - q) * dt) - d) / (u - d)
+    j = np.arange(n_steps + 1)
+    prices = S * u ** (n_steps - 2 * j)
+    v = np.maximum(K - prices, 0.0)
+    for i in range(n_steps - 1, -1, -1):
+        prices = prices[: i + 1] * d  # S u^(i - 2j) from S u^(i+1 - 2j)
+        v = np.maximum(disc * (p * v[: i + 1] + (1 - p) * v[1 : i + 2]), K - prices)
+    return float(v[0])

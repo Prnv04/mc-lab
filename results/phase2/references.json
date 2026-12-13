@@ -1,0 +1,14 @@
+{
+  "asian_arith|K=100.0|S0=100.0|r=0.05|sigma=0.2|T=1.0|m=12|H=None|q=0.0": {
+    "method": "RQMC (Sobol + Brownian bridge) + pilot-beta control variates",
+    "paths": 4194304,
+    "stderr": 1.6939800351246718e-05,
+    "value": 6.15602475087982
+  },
+  "barrier_do|K=100.0|S0=100.0|r=0.05|sigma=0.2|T=1.0|m=50|H=90.0|q=0.0": {
+    "method": "RQMC (Sobol + Brownian bridge) + pilot-beta control variates",
+    "paths": 4194304,
+    "stderr": 0.0009816209842708808,
+    "value": 9.180531161377324
+  }
+}
