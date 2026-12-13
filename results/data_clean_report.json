@@ -1,0 +1,68 @@
+{
+  "SPY": {
+    "sessions": 500,
+    "dropped_sessions": 0,
+    "filled_minutes": 0,
+    "source": "alpaca",
+    "rows": 194100,
+    "first_session": "2024-12-13",
+    "last_session": "2026-12-11",
+    "reconcile_mismatches": 1,
+    "reconcile_median_abs_diff": 8.721275254153227e-05
+  },
+  "AAPL": {
+    "sessions": 500,
+    "dropped_sessions": 0,
+    "filled_minutes": 0,
+    "source": "alpaca",
+    "rows": 194100,
+    "first_session": "2024-12-13",
+    "last_session": "2026-12-11",
+    "reconcile_mismatches": 1,
+    "reconcile_median_abs_diff": 0.00016071576919646224
+  },
+  "MSFT": {
+    "sessions": 500,
+    "dropped_sessions": 0,
+    "filled_minutes": 0,
+    "source": "alpaca",
+    "rows": 194100,
+    "first_session": "2024-12-13",
+    "last_session": "2026-12-11",
+    "reconcile_mismatches": 1,
+    "reconcile_median_abs_diff": 0.00017808903503280238
+  },
+  "NVDA": {
+    "sessions": 500,
+    "dropped_sessions": 0,
+    "filled_minutes": 0,
+    "source": "alpaca",
+    "rows": 194100,
+    "first_session": "2024-12-13",
+    "last_session": "2026-12-11",
+    "reconcile_mismatches": 0,
+    "reconcile_median_abs_diff": 0.0002269448739123936
+  },
+  "AMZN": {
+    "sessions": 500,
+    "dropped_sessions": 0,
+    "filled_minutes": 0,
+    "source": "alpaca",
+    "rows": 194100,
+    "first_session": "2024-12-13",
+    "last_session": "2026-12-11",
+    "reconcile_mismatches": 1,
+    "reconcile_median_abs_diff": 0.00013492920539442954
+  },
+  "JPM": {
+    "sessions": 500,
+    "dropped_sessions": 0,
+    "filled_minutes": 2,
+    "source": "alpaca",
+    "rows": 194100,
+    "first_session": "2024-12-13",
+    "last_session": "2026-12-11",
+    "reconcile_mismatches": 0,
+    "reconcile_median_abs_diff": 0.0001716757293211968
+  }
+}

@@ -14,12 +14,15 @@ setup:
 	$(PY) -m pip install -r requirements.txt
 
 data:
+	$(PY) -m mclab.data.audit
 	$(PY) -m mclab.data.download --universe dev --what daily,intraday,vix,rates,options,earnings,constituents
 	$(PY) -m mclab.data.clean
+	$(PY) -m mclab.data.card
 
 data-scratch:
 	$(PY) -m mclab.data.download --universe dev --what daily,intraday,vix,rates,options,earnings,constituents --from-scratch
 	$(PY) -m mclab.data.clean
+	$(PY) -m mclab.data.card
 
 check-keys:
 	$(PY) scripts/check_keys.py

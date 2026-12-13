@@ -1,5 +1,64 @@
 {
   "datasets": {
+    "bars_1min": {
+      "adjustment": "all",
+      "checksum": "263eef6fd5a93015",
+      "end": "2026-12-12 00:59:00+00:00",
+      "feed": "sip",
+      "note": "includes extended hours; mclab.data.clean keeps 09:30-16:00 ET",
+      "path": "data/raw/alpaca/bars_1min",
+      "rows": 2300842,
+      "short_history": false,
+      "source": "alpaca",
+      "start": "2024-12-13 00:00:00+00:00",
+      "symbols": [
+        "AAPL",
+        "AMZN",
+        "JPM",
+        "MSFT",
+        "NVDA",
+        "SPY"
+      ],
+      "updated_utc": "2026-12-13T10:05:25Z"
+    },
+    "bars_1min_yfinance": {
+      "checksum": "066bc3bf7069544a",
+      "end": "2026-12-11 20:59:00+00:00",
+      "path": "data/raw/yfinance/bars_1min",
+      "rows": 43352,
+      "short_history": true,
+      "source": "yfinance",
+      "start": "2026-11-16 14:30:00+00:00",
+      "symbols": [
+        "AAPL",
+        "AMZN",
+        "JPM",
+        "MSFT",
+        "NVDA",
+        "SPY"
+      ],
+      "updated_utc": "2026-12-13T10:06:30Z",
+      "warning": "fallback without Alpaca keys: short intraday history"
+    },
+    "bars_5min_yfinance": {
+      "checksum": "21e0049cfce7c401",
+      "end": "2026-12-11 20:55:00+00:00",
+      "path": "data/raw/yfinance/bars_5min",
+      "rows": 27860,
+      "short_history": true,
+      "source": "yfinance",
+      "start": "2026-09-18 13:30:00+00:00",
+      "symbols": [
+        "AAPL",
+        "AMZN",
+        "JPM",
+        "MSFT",
+        "NVDA",
+        "SPY"
+      ],
+      "updated_utc": "2026-12-13T10:06:39Z",
+      "warning": "fallback without Alpaca keys: short intraday history"
+    },
     "constituents_sp100": {
       "checksum": "80dd89e036d879d7",
       "count": 101,
@@ -628,11 +687,11 @@
     },
     "daily_ohlcv": {
       "adjusted": "split and dividend adjusted (auto_adjust=True)",
-      "checksum": "f65caabfc4679f31",
+      "checksum": "c78deb84fff1e4eb",
       "end": "2026-12-11 00:00:00",
       "path": "data/raw/yfinance/daily",
       "rows": 24060,
-      "source": "yfinance (+ owner_volatility_project seed)",
+      "source": "yfinance (+ seeded from owner_volatility_project)",
       "start": "2011-01-03 00:00:00",
       "symbols": [
         "AAPL",
@@ -642,14 +701,14 @@
         "NVDA",
         "SPY"
       ],
-      "updated_utc": "2026-12-13T10:00:02Z"
+      "updated_utc": "2026-12-13T10:09:16Z"
     },
     "earnings_dates": {
-      "checksum": "346fda21e8f5cc47",
+      "checksum": "493e022b4ed3cc06",
       "end": "2027-02-24 00:00:00",
       "path": "data/raw/earnings/data.parquet",
-      "rows": 656,
-      "source": "IBES/Compustat seed + yfinance",
+      "rows": 657,
+      "source": "yfinance (+ IBES/Compustat data seeded from owner_volatility_project)",
       "start": "1992-01-10 00:00:00",
       "symbols": [
         "AAPL",
@@ -658,7 +717,7 @@
         "MSFT",
         "NVDA"
       ],
-      "updated_utc": "2026-12-13T10:01:46Z"
+      "updated_utc": "2026-12-13T10:09:36Z"
     },
     "existing/daily_ohlcv": {
       "checksum": "126b1fec3a3d1ac6",
@@ -783,17 +842,17 @@
         "NVDA",
         "SPY"
       ],
-      "updated_utc": "2026-12-13T10:01:43Z"
+      "updated_utc": "2026-12-13T10:05:40Z"
     },
     "rates_dgs3mo": {
       "checksum": "2c1a21f594afa258",
       "end": "2026-12-10 00:00:00",
       "path": "data/raw/fred/DGS3MO/data.parquet",
       "rows": 6738,
-      "source": "FRED CSV (+ owner_volatility_project seed)",
+      "source": "FRED CSV (+ seeded from owner_volatility_project)",
       "start": "2000-01-03 00:00:00",
       "units": "percent",
-      "updated_utc": "2026-12-13T10:00:17Z"
+      "updated_utc": "2026-12-13T10:09:31Z"
     },
     "vix_family": {
       "checksum": "a141b3bb4555359f",
@@ -807,9 +866,9 @@
       "end": "2026-12-11 00:00:00",
       "path": "data/raw/yfinance/vix/data.parquet",
       "rows": 9336,
-      "source": "yfinance (+ owner_volatility_project seed)",
+      "source": "yfinance (+ seeded from owner_volatility_project)",
       "start": "1990-01-02 00:00:00",
-      "updated_utc": "2026-12-13T10:00:08Z"
+      "updated_utc": "2026-12-13T10:09:21Z"
     }
   }
 }

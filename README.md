@@ -10,7 +10,7 @@ Final project for ELEN E6885 (Reinforcement Learning), Columbia, Fall 2026.
 
 | Phase | Description | Status |
 |---|---|---|
-| 0 | Setup and data | in progress |
+| 0 | Setup and data | done (tag `phase-0`) |
 | 1 | MC engine and price models | not started |
 | 2 | Variance-reduction library | not started |
 | 3 | Calibration and forecast accuracy | not started |

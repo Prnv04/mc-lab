@@ -44,6 +44,11 @@ def _existing(name: str) -> pd.DataFrame | None:
     return pd.read_parquet(f) if f.exists() else None
 
 
+def _src(source: str, scratch: bool, seed: str = "") -> str:
+    seed_txt = f"{seed} data " if seed else ""
+    return source if scratch else f"{source} (+ {seed_txt}seeded from owner_volatility_project)"
+
+
 def _today() -> pd.Timestamp:
     return pd.Timestamp.now(tz="America/New_York").tz_localize(None).normalize()
 
@@ -80,7 +85,7 @@ def download_daily(symbols: list[str], start: str, end: str | None, scratch: boo
         f.parent.mkdir(parents=True, exist_ok=True)
         out.to_parquet(f, index=False)
     full = pd.concat([pd.read_parquet(raw / "yfinance" / "daily" / f"symbol={s}" / "data.parquet") for s in symbols])
-    manifest.record("daily_ohlcv", full, raw / "yfinance" / "daily", "yfinance (+ owner_volatility_project seed)",
+    manifest.record("daily_ohlcv", full, raw / "yfinance" / "daily", _src("yfinance", scratch),
                     adjusted="split and dividend adjusted (auto_adjust=True)")
 
 
@@ -157,7 +162,7 @@ def download_vix(start: str, end: str | None, scratch: bool) -> None:
     df = df.drop_duplicates("date", keep="last")
     df = df[df["date"] >= pd.Timestamp(start)] if scratch else df
     out = merge_write(f, df, ["date"]) if not scratch else _overwrite(f, df, ["date"])
-    manifest.record("vix_family", out, f, "yfinance (+ owner_volatility_project seed)",
+    manifest.record("vix_family", out, f, _src("yfinance", scratch),
                     columns=[c for c in out.columns if c != "date"])
 
 
@@ -169,7 +174,7 @@ def download_rates(start: str, end: str | None, scratch: bool) -> None:
     new = fred.series(sid, since, end)
     df = new if cur is None else pd.concat([cur, new], ignore_index=True)
     out = _overwrite(f, df.drop_duplicates("date", keep="last"), ["date"])
-    manifest.record(f"rates_{sid.lower()}", out, f, "FRED CSV (+ owner_volatility_project seed)", units="percent")
+    manifest.record(f"rates_{sid.lower()}", out, f, _src("FRED CSV", scratch), units="percent")
 
 
 def _overwrite(f: Path, df: pd.DataFrame, keys: list[str]) -> pd.DataFrame:
@@ -206,10 +211,10 @@ def download_earnings(symbols: list[str], scratch: bool) -> None:
     base = None if scratch else (pd.read_parquet(f) if f.exists() else _existing("earnings_dates"))
     frames = [] if base is None else [base]
     for sym in tqdm([s for s in symbols if s != "SPY"], desc="earnings"):
-        frames.append(yfs.earnings_dates(sym).assign(source="yfinance"))
+        frames.append(yfs.earnings_dates(sym, limit=60).assign(source="yfinance"))
     df = pd.concat(frames, ignore_index=True)[["symbol", "date", "before_open", "source"]]
     out = _overwrite(f, df.drop_duplicates(["symbol", "date"], keep="first"), ["symbol", "date"])
-    manifest.record("earnings_dates", out, f, "IBES/Compustat seed + yfinance")
+    manifest.record("earnings_dates", out, f, _src("yfinance", scratch, "IBES/Compustat"))
 
 
 def download_constituents() -> None:
