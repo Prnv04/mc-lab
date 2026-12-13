@@ -130,8 +130,9 @@ def test_lsmc_documented_low_bias() -> None:
     p = AmericanPutProblem("am")
     for control in (False, True):
         vals, _ = replicate(lsmc.lsmc, p, n=2**14, r=20, control=control)
-        assert vals.mean() < p.exact + 4 * vals.std(ddof=1) / np.sqrt(20)
-        assert abs(vals.mean() - p.exact) < 0.03
+        assert vals.mean() < p.bermudan + 4 * vals.std(ddof=1) / np.sqrt(20)  # low-biased policy
+        assert abs(vals.mean() - p.bermudan) < 0.03
+        assert p.bermudan < p.exact  # 50 exercise dates are worth less than continuous exercise
         assert vals.mean() > p.european  # early exercise premium is captured
 
 

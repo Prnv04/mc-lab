@@ -241,6 +241,11 @@ class AmericanPutProblem:
         return an.american_put_binomial(self.S0, self.K, self.T, self.r, self.sigma)
 
     @cached_property
+    def bermudan(self) -> float:
+        """Binomial price with exercise only at the ``m`` simulation dates (what LSMC targets)."""
+        return an.american_put_binomial(self.S0, self.K, self.T, self.r, self.sigma, exercise_dates=self.m)
+
+    @cached_property
     def european(self) -> float:
         return an.bs_price(self.S0, self.K, self.T, self.r, self.sigma, kind="put")
 

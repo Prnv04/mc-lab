@@ -222,8 +222,16 @@ def gbm_tail_prob(S: float, K: float, T: float, mu: float, sigma: float, q: floa
 
 # ------------------------------------------------------------ American put
 def american_put_binomial(S: float, K: float, T: float, r: float, sigma: float, q: float = 0.0,
-                          n_steps: int = 10_000) -> float:
-    """American put on a Cox-Ross-Rubinstein tree (reference for LSMC)."""
+                          n_steps: int = 10_000, exercise_dates: int | None = None) -> float:
+    """American put on a Cox-Ross-Rubinstein tree (reference for LSMC).
+
+    With ``exercise_dates = m`` the put is Bermudan: exercise only at ``T k/m``
+    (``n_steps`` is rounded up to a multiple of ``m``).
+    """
+    every = 1
+    if exercise_dates is not None:
+        every = int(np.ceil(n_steps / exercise_dates))
+        n_steps = every * exercise_dates
     dt = T / n_steps
     u = np.exp(sigma * np.sqrt(dt))
     d = 1 / u
@@ -234,5 +242,6 @@ def american_put_binomial(S: float, K: float, T: float, r: float, sigma: float, 
     v = np.maximum(K - prices, 0.0)
     for i in range(n_steps - 1, -1, -1):
         prices = prices[: i + 1] * d  # S u^(i - 2j) from S u^(i+1 - 2j)
-        v = np.maximum(disc * (p * v[: i + 1] + (1 - p) * v[1 : i + 2]), K - prices)
+        cont = disc * (p * v[: i + 1] + (1 - p) * v[1 : i + 2])
+        v = np.maximum(cont, K - prices) if (i % every == 0 and i > 0) or every == 1 else cont
     return float(v[0])

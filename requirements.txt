@@ -19,3 +19,4 @@ statsmodels==0.15.0
 tqdm==4.70.1
 yfinance==1.8.0
 torch==2.15.0  # CPU build: pip install torch --index-url https://download.pytorch.org/whl/cpu
+tabulate==0.10.0

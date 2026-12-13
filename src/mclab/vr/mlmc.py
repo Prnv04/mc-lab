@@ -32,6 +32,7 @@ from mclab.vr.core import split_seeds
 
 Payoff = Callable[[np.ndarray, float], np.ndarray]  # (log-price path incl. t=0, K) -> payoff
 CHUNK = 2**13
+MAX_CHUNK_VALUES = 2**22
 
 
 def european_call(X: np.ndarray, K: float) -> np.ndarray:
@@ -97,10 +98,12 @@ class HestonMLMC:
         return pf - pc
 
     def sample(self, level: int, n: int, seed: int) -> np.ndarray:
+        dims = 2 * self.steps(level)
+        chunk = max(256, min(CHUNK, MAX_CHUNK_VALUES // dims))  # cap the normals block at ~32 MB
         out = []
-        for i, s in enumerate(split_seeds(seed, (n + CHUNK - 1) // CHUNK)):
-            m = min(CHUNK, n - i * CHUNK)
-            out.append(self.pair_from_normals(level, rng.pseudo_normals(m, 2 * self.steps(level), s)))
+        for i, s in enumerate(split_seeds(seed, (n + chunk - 1) // chunk)):
+            m = min(chunk, n - i * chunk)
+            out.append(self.pair_from_normals(level, rng.pseudo_normals(m, dims, s)))
         return np.concatenate(out)
 
 
@@ -112,10 +115,26 @@ class MLMCResult:
     levels: list[dict[str, float]]
 
 
+def weak_order(means: list[float], M: int, floor: float = 0.5) -> float:
+    """Weak convergence order ``alpha`` from ``|m_l| ~ M^{-alpha l}`` (levels >= 1), at least ``floor``.
+
+    Euler is weak order 1 for smooth problems, but the full-truncation scheme
+    converges more slowly when the Feller condition fails, so the order is
+    estimated from the data (Giles 2008) instead of assumed.
+    """
+    m = np.abs(np.asarray(means[1:], dtype=float))
+    if len(m) < 2 or np.any(m <= 0):
+        return 1.0
+    slope = np.polyfit(np.arange(1, len(m) + 1), np.log(m) / np.log(M), 1)[0]
+    return float(np.clip(-slope, floor, 2.0))
+
+
 def _bias(means: list[float], M: int) -> float:
+    """Giles' remaining-bias estimate ``max(|m_L|, |m_{L-1}| / M^a) / (M^a - 1)`` with estimated order ``a``."""
     if len(means) < 3:
         return np.inf
-    return max(abs(means[-1]) / M, abs(means[-2]) / M**2) / (M - 1) * M  # Giles' extrapolated estimate
+    a = weak_order(means, M)
+    return max(abs(means[-1]), abs(means[-2]) / M**a) / (M**a - 1)
 
 
 def mlmc(prob: HestonMLMC, eps: float, seed: int, n_init: int = 2000, max_levels: int = 8) -> MLMCResult:

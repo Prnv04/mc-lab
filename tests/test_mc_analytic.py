@@ -98,3 +98,11 @@ def test_merton_reduces_to_black_scholes_without_jumps() -> None:
 def test_gbm_tail_prob() -> None:
     assert np.isclose(an.gbm_tail_prob(100, 100, 1, 0.5 * 0.04, 0.2), 0.5)
     assert an.gbm_tail_prob(100, 70, 1 / 252, 0.0, 0.2) < 1e-20
+
+
+def test_bermudan_binomial_between_european_and_american() -> None:
+    am = an.american_put_binomial(36, 40, 1, 0.06, 0.2, n_steps=2000)
+    berm = an.american_put_binomial(36, 40, 1, 0.06, 0.2, n_steps=2000, exercise_dates=50)
+    one = an.american_put_binomial(36, 40, 1, 0.06, 0.2, n_steps=2000, exercise_dates=1)
+    assert one < berm < am
+    assert abs(one - an.bs_price(36, 40, 1, 0.06, 0.2, kind="put")) < 2e-3  # single date = European
