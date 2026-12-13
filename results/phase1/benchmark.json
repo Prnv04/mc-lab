@@ -1,0 +1,41 @@
+{
+  "paths": 100000,
+  "steps": 78,
+  "runs": 5,
+  "target_s": 0.5,
+  "note": "gbm_sobol_brownian_bridge uses 2**17 = 131,072 paths; timings include normal generation",
+  "machine": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "cpus": 12
+  },
+  "results": {
+    "gbm_standard": {
+      "best_s": 0.1969,
+      "median_s": 0.2046
+    },
+    "gbm_brownian_bridge": {
+      "best_s": 0.2296,
+      "median_s": 0.2406
+    },
+    "gbm_pca": {
+      "best_s": 0.3019,
+      "median_s": 0.3167
+    },
+    "gbm_sobol_brownian_bridge": {
+      "best_s": 0.5221,
+      "median_s": 0.557
+    },
+    "intraday": {
+      "best_s": 0.196,
+      "median_s": 0.2035
+    },
+    "heston_qe": {
+      "best_s": 2.0455,
+      "median_s": 2.0967
+    },
+    "garch_t": {
+      "best_s": 2.666,
+      "median_s": 2.6966
+    }
+  }
+}

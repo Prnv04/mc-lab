@@ -108,3 +108,14 @@ def test_intraday_from_mid_session_uses_remaining_weights() -> None:
     w = flat_weights()
     steps = paths.step_variance_weights(w, 300, 5)
     assert len(steps) == 18 and np.isclose(steps.sum(), 90 / 390)
+
+
+@pytest.mark.parametrize("nu", [4.0, 6.0, 12.0])
+def test_t_innovations_match_exact_inverse_cdf(nu: float) -> None:
+    from scipy import stats
+    from scipy.special import ndtr
+
+    z = rng.pseudo_normals(200, 50, seed=11) * 2.5  # includes values beyond the table range
+    p = paths.GarchParams(mu=0.0, omega=1e-6, alpha=0.1, beta=0.8, dist="t", nu=nu)
+    exact = -np.sign(z) * stats.t.ppf(ndtr(-np.abs(z)), nu) * np.sqrt((nu - 2) / nu)
+    assert np.allclose(paths.garch_innovations(z, p), exact, rtol=1e-4, atol=1e-8)

@@ -21,9 +21,11 @@ Normal layouts (``m`` = number of time steps):
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Literal
 
 import numpy as np
+from numba import njit, prange
 from scipy import stats
 from scipy.special import ndtr
 
@@ -91,17 +93,47 @@ def brownian_increments(Z: np.ndarray, times: np.ndarray, construction: Construc
     if construction == "standard":
         return Z * np.sqrt(dt)
     if construction == "brownian_bridge":
-        W = np.zeros((n, m + 1))
-        for k, (i, left, right, wl, wr, sd) in enumerate(bridge_plan(times)):
-            if k == 0:
-                W[:, i] = sd * Z[:, 0]
-            else:
-                W[:, i] = wl * W[:, left] + wr * W[:, right] + sd * Z[:, k]
-        return np.diff(W, axis=1)
+        plan = bridge_plan(times)
+        cols = [np.array(c) for c in zip(*plan, strict=True)]
+        return _bridge_kernel(np.ascontiguousarray(Z, dtype=np.float64), cols[0].astype(np.int64),
+                              cols[1].astype(np.int64), cols[2].astype(np.int64),
+                              cols[3].astype(np.float64), cols[4].astype(np.float64), cols[5].astype(np.float64))
     if construction == "pca":
         W = Z @ pca_matrix(times).T
         return np.diff(W, axis=1, prepend=0.0)
     raise ValueError(f"unknown construction {construction!r}")
+
+
+@njit(parallel=True, cache=True)
+def _bridge_kernel(Z, idx, left, right, wl, wr, sd):  # pragma: no cover - compiled
+    """Brownian-bridge increments, one path per parallel iteration."""
+    n, m = Z.shape
+    out = np.empty((n, m))
+    for p in prange(n):
+        W = np.zeros(m + 1)
+        for k in range(m):
+            v = sd[k] * Z[p, k]
+            if k > 0:
+                v += wl[k] * W[left[k]] + wr[k] * W[right[k]]
+            W[idx[k]] = v
+        for j in range(m):
+            out[p, j] = W[j + 1] - W[j]
+    return out
+
+
+@njit(parallel=True, cache=True)
+def _exp_cumsum(S0, a, c, X):  # pragma: no cover - compiled
+    """Prices ``S0 * exp(cumsum(a_k + c_k X[:, k]))`` with ``S0`` in column 0, fused in one pass."""
+    n, m = X.shape
+    S = np.empty((n, m + 1))
+    x0 = np.log(S0)
+    for p in prange(n):
+        x = x0
+        S[p, 0] = S0
+        for k in range(m):
+            x += a[k] + c[k] * X[p, k]
+            S[p, k + 1] = np.exp(x)
+    return S
 
 
 def _prepend(S0: float, S: np.ndarray) -> np.ndarray:
@@ -115,9 +147,11 @@ def gbm_paths(S0: float, mu: float, sigma: float, Z: np.ndarray, times: np.ndarr
     """Exact log-Euler GBM: ``dS/S = (mu - q) dt + sigma dW``."""
     t = _as_times(times, n_steps)
     dt = np.diff(np.concatenate([[0.0], t]))
+    a = (mu - q - 0.5 * sigma**2) * dt
+    if construction == "standard":  # fuse dW = sqrt(dt) Z into the kernel
+        return _exp_cumsum(float(S0), a, sigma * np.sqrt(dt), np.ascontiguousarray(Z, dtype=np.float64))
     dW = brownian_increments(Z, t, construction)
-    logS = np.log(S0) + np.cumsum((mu - q - 0.5 * sigma**2) * dt + sigma * dW, axis=1)
-    return _prepend(S0, np.exp(logS))
+    return _exp_cumsum(float(S0), a, np.full(len(t), float(sigma)), np.ascontiguousarray(dW))
 
 
 # ---------------------------------------------------------------------- GARCH
@@ -146,13 +180,26 @@ class GarchParams:
         return self.omega / (1.0 - self.persistence())
 
 
+@lru_cache(maxsize=16)
+def _t_table(nu: float) -> tuple[np.ndarray, np.ndarray]:
+    """Grid of the map ``z -> F_t^{-1}(Phi(z))`` for fast, accurate interpolation (|z| <= 9)."""
+    z = np.linspace(-9.0, 9.0, 72_001)
+    lower = stats.t.ppf(ndtr(-np.abs(z)), nu)  # lower tail only: no rounding of Phi(z) to 1
+    return z, -np.sign(z) * lower
+
+
 def garch_innovations(Z: np.ndarray, p: GarchParams) -> np.ndarray:
     """Unit-variance innovations from normals via the inverse CDF (keeps VR control)."""
     if p.dist == "normal":
         return Z
-    u = ndtr(Z)
     if p.dist == "t":
-        return stats.t.ppf(u, p.nu) * np.sqrt((p.nu - 2.0) / p.nu)
+        zg, tg = _t_table(float(p.nu))
+        e = np.interp(Z, zg, tg)
+        far = np.abs(Z) > zg[-1]
+        if far.any():  # outside the table: exact inverse CDF
+            e[far] = -np.sign(Z[far]) * stats.t.ppf(ndtr(-np.abs(Z[far])), p.nu)
+        return e * np.sqrt((p.nu - 2.0) / p.nu)
+    u = ndtr(Z)
     if p.dist == "fhs":
         if p.residuals is None or len(p.residuals) < 10:
             raise ValueError("FHS needs standardized residuals")
@@ -329,5 +376,4 @@ def intraday_paths(S0: float, sigma_day: float, minute_weights: np.ndarray, Z: n
     var = sigma_day**2 * step_variance_weights(minute_weights, start_minute, step)
     if Z.shape[1] != len(var):
         raise ValueError(f"Z needs {len(var)} columns for the remaining session")
-    inc = -0.5 * var + np.sqrt(var) * Z
-    return _prepend(S0, S0 * np.exp(np.cumsum(inc, axis=1)))
+    return _exp_cumsum(float(S0), -0.5 * var, np.sqrt(var), np.ascontiguousarray(Z, dtype=np.float64))
