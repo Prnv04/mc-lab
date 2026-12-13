@@ -1,18 +1,25 @@
 {
   "tickers": [
     "SPY",
-    "AAPL"
+    "AAPL",
+    "MSFT",
+    "NVDA",
+    "AMZN",
+    "JPM"
   ],
   "seeds": [
     0,
-    1
+    1,
+    2,
+    3,
+    4
   ],
   "n_draws": 2048,
   "calib_sessions": 125,
   "heldout_from": "2025-06-17",
   "last_day": "2026-12-11",
-  "kappa": 0.1,
+  "kappa": 0.2,
   "refit_every": 21,
   "train_window": 2500,
-  "quick": true
+  "quick": false
 }

@@ -1,7 +1,7 @@
 # Progress
 
 ## Current state (2026-12-13)
-- **Phase 2 done** (tag `phase-2`). Next: Phase 3 (calibration, forecasting and accuracy). The full-size E1 run (100 replications, 2^14 paths) waits until the Volatility project's EGARCH job finishes; the committed tables are the quick configuration.
+- **Phase 3 done** (tag `phase-3`). Next: Phase 4 (RL inventory advisor). The full-size E1 run (Phase 2) is still running at idle priority; its tables replace the quick ones when it finishes.
 
 ## Done
 ### Phase 0: setup and data
@@ -28,6 +28,17 @@
   - efficiency tables render: `results/E1/gain_table.md`, `variance_ratio_table.md`, `rmse_table.md`, `greeks_table.md`, `american_table.md`;
   - QMC slope: `results/E2/slopes_table.md`, RMSE vs N slope -1.06 +/- 0.05 (bridge) and -0.98 +/- 0.07 (PCA) on the ATM call, -0.94 +/- 0.06 and -1.04 +/- 0.06 on the arithmetic Asian, against -0.51 +/- 0.04 and -0.47 +/- 0.02 for plain MC (5 seeds).
 
+### Phase 3: calibration, forecasting and accuracy
+- `models/panel.py`: daily panel per ticker (close-close, open-close and overnight log returns, 5-minute RV, VIX^2). RV is TAQ (owner's folder) before 2024-12-13 and our own 5-minute RV from the Alpaca bars after; on the 32 overlap days the two agree (mean ratio 0.99 to 1.01, log correlation 0.94 to 1.00).
+- Forecasters (`models/`), all with zero drift and rolling refits every 21 sessions on the previous 2,500 days: GARCH(1,1)-t and GJR-GARCH-t (`garch.py`, `arch` estimates, numpy filter between refits), FHS (`fhs.py`, GJR by normal QMLE with bootstrapped residuals), HAR-RV-IV (`har.py`, OLS on levels with VIX^2), Heston (`heston.py`: chain calibration with COS, and the historical fallback used in back-tests), GBM with 63-day historical volatility as the benchmark (`gbm.py`). Tests check that no forecast changes when data on or after its day changes.
+- Intraday (`models/intraday.py`): `sigma_rem^2 = var_oc * W_rem(tau) * ratio^phi`, seasonality from the previous 60 sessions only, `phi = W_done / (W_done + kappa)`; kappa = 0.2 chosen on the first 125 sessions (`results/E4/kappa_selection.csv`).
+- Ensemble (`models/ensemble.py`): inverse exponentially decayed (0.94) CRPS over the previous 60 days, mixture of members.
+- Forecast object (`models/forecast.py`): quantiles, P(up), VaR/ES, with `numerical_se` (replications; shrinks with draws, tested) and `model_spread` (member dispersion plus GARCH parameter uncertainty; does not shrink, tested).
+- Scoring (`eval/scoring.py`): sample CRPS, KDE log score, PIT, coverage, PIT chi-square and KS, Diebold-Mariano with Newey-West.
+- Heston chain calibration (`experiments/phase3_heston_chain.py`, `results/phase3/heston_chain.json`) on a new term-structure snapshot: implied-vol RMSE 2.3 to 3.4 vol points; kappa inside its bounds for 5 of 6 tickers (AMZN at the bound 15).
+- E4 (`experiments/e4_accuracy.py`, `results/E4/summary.md`): 6 tickers, 500 sessions, held-out 2025-06-17 to 2026-12-11, 1-day and rest-of-day from 10:00/12:00/14:00, 5 seeds, 2,048 draws per forecast.
+- Acceptance: the best model by CRPS has 80% coverage 0.810 (1d, ensemble), 0.773 (10:00, HAR-RV-IV), 0.796 (12:00, HAR-RV-IV), 0.814 (14:00, HAR-RV-IV), all within 75-85%; PIT KS distance 0.022 to 0.030. Every model beats GBM at 1 day by Diebold-Mariano (stat -2.9 to -4.1); GBM's PIT is clearly non-uniform (chi-square p 1e-11 at 1 day). Numerical error (seed std) of mean CRPS is below 0.06e-4 against differences between models of 0.1e-4 to 1.7e-4.
+
 ## Decisions
 - Python 3.12 in `.venv`; exact versions pinned in `requirements.txt`.
 - Shared data folder `D:\Projects\Data` (`../Data`) is read-only for this repo; reused data is copied into `data/raw/existing/`. No credentials were found in it.
@@ -52,12 +63,19 @@
 - Phase 2: numba's on-disk cache is off; two processes reading and writing it on the exFAT drive crashed a run. Compilation costs about 1 s per process.
 - Phase 2: torch is the CPU build (`--index-url https://download.pytorch.org/whl/cpu`).
 
+- Phase 3: Heston enters the rolling evaluation through the historical fallback (PLAN.md allows it): only one option snapshot exists, so there is no chain history to calibrate on each past day. The chain-calibrated parameters are for the live forecast.
+- Phase 3: the Phase 0 option snapshot held the 12 nearest expiries (mostly weeklies), which left kappa and theta unidentified (kappa at its bound for 5 tickers). The downloader now picks up to 4 expiries within 30 days plus one per month to about 13 months; the old snapshot is kept in `data/raw/yfinance/options_nearest12/`. Calibration uses maturities of 21 to 400 days and moneyness 0.8 to 1.2; the dividend yield is implied from put-call parity.
+- Phase 3: model scales (overnight share, RV-to-return-variance factors, the HAR shape) are estimated inside each training window, never on the evaluation days.
+- Phase 3: forecast draws use stratified uniforms (1-D randomized QMC), so the numerical error of location-scale forecasts is negligible next to the model differences; Heston draws use antithetic QE paths and show visible seed variation.
+- Phase 3: rest-of-day forecasts skip half-days and the first 20 sessions (no seasonality estimate yet).
+
 ## Open questions
+- E4 at 10:00: HAR-RV-IV coverage is slightly low at every level (0.48 / 0.77 / 0.93 against 0.50 / 0.80 / 0.95) and its PIT chi-square rejects uniformity (p = 0.001), while the variance level is right (E[y^2] / E[sigma^2] = 1.01). The shape, not the scale, is off early in the session. Candidate fixes for the Phase 5 E4 run: seasonality from 5-minute rather than 1-minute returns, and a shape fitted per horizon on the calibration sessions.
 - Cross-entropy importance sampling on the Heston call has a variance ratio of 0.004 (it is much worse than plain MC): the tilt fitted on all 64 Heston normals degenerates. It is unbiased, so it is reported as is; restricting the tilt to the price normals is a possible Phase 5 fix.
 - `make` is not installed on this Windows machine. Every Makefile target is a plain command; GNU make can be installed (`winget install ezwinports.make`) if the owner wants `make ...` to work.
 
 ## Next step
-- Phase 3: GARCH/GJR-t, HAR-RV-IV, Heston calibration and FHS forecasts; intraday remaining-vol scaling; CRPS-weighted ensemble; accuracy scoring with separate numerical and model error.
-- After EGARCH finishes: `python experiments/e1_efficiency.py` (full size) and commit the updated `results/E1/`. After TAQ finishes: `python -m mclab.data.audit`.
+- Phase 4: RL inventory advisor (environment with the hard `B_max` budget constraint, simulator from the Phase 3 forecasts, policies).
+- When the full E1 run finishes: commit the updated `results/E1/`. After TAQ finishes: `python -m mclab.data.audit`.
 
 ## Push log
