@@ -245,3 +245,14 @@ def american_put_binomial(S: float, K: float, T: float, r: float, sigma: float, 
         cont = disc * (p * v[: i + 1] + (1 - p) * v[1 : i + 2])
         v = np.maximum(cont, K - prices) if (i % every == 0 and i > 0) or every == 1 else cont
     return float(v[0])
+
+
+def implied_vol(price: float, S: float, K: float, T: float, r: float, q: float = 0.0, kind: str = "call",
+                lo: float = 1e-4, hi: float = 5.0) -> float:
+    """Black-Scholes implied volatility by Brent's method (nan if the price is outside the no-arbitrage range)."""
+    from scipy.optimize import brentq
+
+    f = lambda s: bs_price(S, K, T, r, s, q, kind) - price  # noqa: E731
+    if f(lo) * f(hi) > 0:
+        return float("nan")
+    return float(brentq(f, lo, hi, xtol=1e-10))

@@ -106,3 +106,9 @@ def test_bermudan_binomial_between_european_and_american() -> None:
     one = an.american_put_binomial(36, 40, 1, 0.06, 0.2, n_steps=2000, exercise_dates=1)
     assert one < berm < am
     assert abs(one - an.bs_price(36, 40, 1, 0.06, 0.2, kind="put")) < 2e-3  # single date = European
+
+
+def test_implied_vol_inverts_black_scholes() -> None:
+    for kind in ("call", "put"):
+        p = an.bs_price(100, 90, 0.5, 0.03, 0.37, 0.01, kind)
+        assert abs(an.implied_vol(p, 100, 90, 0.5, 0.03, 0.01, kind) - 0.37) < 1e-8
