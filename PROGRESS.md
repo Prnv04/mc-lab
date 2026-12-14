@@ -1,7 +1,7 @@
 # Progress
 
 ## Current state (2026-12-14)
-- **Phase 5 done** (tag `phase-5`): E3, E5, E6, E7 full runs, the Phase 4 leftovers, and `results/SUMMARY.md`. Next: Phase 6 (report) after the owner's go-ahead.
+- **Phase 6 done** (tag `phase-6`): FastAPI backend with replay and live modes, workers, websocket stream and the SQLite paper-trading log. Next: Phase 7a (minimal UI) after the owner's go-ahead.
 
 ## Done
 ### Phase 0: setup and data
@@ -63,6 +63,15 @@
   - DQN in the drift environment: not retrained (0.917 +/- 0.052 of the gap stands); E6 shows the variance-reduced policy gradient reaches 0.987 there.
 - `results/SUMMARY.md` (`experiments/make_summary.py`): key results plus every experiment's tables.
 
+### Phase 6: backend API and workers (Track A minimal)
+- `api/app.py` (FastAPI): `/status`, `/universe`, `/quote/{ticker}`, `/forecast/{ticker}` (eod, 1d, 1w, 1m; quantiles, fan, histogram, P(up), VaR/ES, `numerical_se` and `model_spread` kept apart, 5-minute cache), `/lab/options` and `/lab/run` (VR race streamed as newline-delimited JSON), `/advisor/session`, `/advisor/{id}`, `/advisor/{id}/recommendation`, `/advisor/{id}/log`, `/accuracy` (E4, E7, paper-trading record, data freshness), `/replay` (session, 1x to 60x speed, seek, pause), `WS /stream` (tick, forecast, recommendation, replay messages per subscription). `python -m mclab.api`; `make api`, `make api-live`, `make replay DATE=...`.
+- `api/market.py`: one code path for replay (stored SIP 1-minute bars released by a replay clock) and live (today's IEX bars from the Alpaca market-data API, checked live on 2026-12-14: SPY minute 355, 700.22 USD).
+- `api/daymodel.py`: per-session inputs from data before the session only, as in E7 (HAR, GJR-GARCH-t and GBM members; 60-session seasonality; 20-session volume profile; Abdi-Ranaldo spread). `api/services.py`: forecasts (rest-of-day variance with the E4 intraday shrinkage, kappa 0.2), advisor sessions (exact DP base policy solved once per session, rollout advice with CRN + Sobol + antithetic at each interval, paper-trading state), VR race. `vr/registry.py`: the E1 method table, shared by E1 and the API.
+- `workers/scheduler.py` (APScheduler, NYSE calendar): ingest (live only, at most 30 active symbols every 60 s), ticks (1 s), forecasts (every 5 session minutes per active symbol), advisor (each session's interval). Heavy work runs in threads, never on the event loop.
+- `api/db.py`: SQLite log of sessions and every recommendation with its state; close price and realized gain over holding are filled in when the session ends.
+- Tests (`tests/test_api.py`, 11): routes, forecast quantile order and horizons, numerical error shrinks with draws while model spread does not, advisor flow and validation, **budget cap holds even with a faulty rollout that asks for unlimited buys**, outcomes logged, lab stream, websocket subscribe, replay clock, and no broker trading or order endpoint anywhere in `src/`.
+- End to end (server with workers, replay of 2026-12-11 at 60x, websocket client): 41 ticks, 9 forecasts and 8 recommendations in 40 s; AAPL 200 shares, High risk: SELL 50 three times, then HOLD.
+
 ## Decisions
 - Python 3.12 in `.venv`; exact versions pinned in `requirements.txt`.
 - Shared data folder `D:\Projects\Data` (`../Data`) is read-only for this repo; reused data is copied into `data/raw/existing/`. No credentials were found in it.
@@ -104,6 +113,11 @@
 - Phase 5: E6's main metric is the value of the stochastic policy (what REINFORCE optimizes); the greedy version of a half-trained softmax policy jumps between HOLD and erratic trades, so it is reported but not used for episodes to 95%. The policy network starts with a HOLD prior (logit +3, p_hold = 0.5) so that exploration does not start from random trading.
 - Phase 5: E7 replays the real 1-minute prices (the shocks are backed out from the real path, and the script checks the P&L matches); the spread is the Abdi-Ranaldo estimate from the previous 20 sessions, clipped to 0.5-20 bp, since quotes are not in the data.
 - Phase 5: E5's bias test includes the reference value's own standard error; without it the combined estimator showed a spurious bias_z of -15.
+- Phase 6: ensemble forecasts in the API use equal weights over HAR-RV-IV, GJR-GARCH-t and GBM (63-day volatility), refitted on demand from the stored panel; the CRPS-weighted 6-model ensemble of E4 needs the scoring history and is left for Track B. Multi-day horizons add the next-day variance per day (flat term structure) with normal shocks; the response says so in `notes`.
+- Phase 6: advisor sessions assume the advice is followed (paper trading) to update holdings and budget; sessions are in memory (the log is in SQLite). Short selling is refused with a clear message (the exact solver keeps holdings at 0 or more). Settings whose DP table would exceed 400 MB are refused (for example a very large position at a 1-minute interval).
+- Phase 6: live ingest polls today's IEX bars every 60 s instead of holding a websocket (Track A minimal; Alpaca websocket streaming is Phase 8 hardening). Rest-of-day volume and spread still come from the stored SIP history.
+- Phase 6: each rollout advice takes about 2.5 to 4 s (2,048 paths x 8 randomizations), so at 60x replay advice can lag its interval by a few session minutes; at 1x to 10x it is on time.
+- Phase 6: the advice CI is often very narrow (e.g. [4.65, 4.65] USD): with zero drift and the martingale control variate the numerical error is below a cent. That interval is numerical error only; model error (volatility, spread) is not in it.
 
 ## Open questions
 - E4 at 10:00: HAR-RV-IV's PIT still rejects uniformity (p = 0.001) though coverage is in range; the calibration-shape fix failed (Phase 5). Seasonality from 5-minute returns is untested.
@@ -111,7 +125,7 @@
 - `make` is not installed on this Windows machine. Every Makefile target is a plain command; GNU make can be installed (`winget install ezwinports.make`) if the owner wants `make ...` to work.
 
 ## Next step
-- Phase 6 (report and figures) after the owner's go-ahead; then the minimal UI (7a). Track A is due Dec 16, 2026.
+- Phase 7a (minimal UI: Home, Stock, VR Lab, Advisor in Replay Mode) after the owner's go-ahead. Track A is due Dec 16, 2026.
 - Ask the owner before making the repo public.
 - After TAQ finishes in the Volatility project: `python -m mclab.data.audit`.
 
