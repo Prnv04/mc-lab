@@ -20,6 +20,7 @@ SECTIONS = [
     ("E2: convergence", ["E2/slopes_table.md"]),
     ("E3: combinations", ["E3/summary.md"]),
     ("E4: forecast accuracy", ["E4/summary.md"]),
+    ("E4 variant (rejected): calibration-session shape for rest-of-day horizons", ["E4_shape/summary.md"]),
     ("Phase 4: advisor solvers in the GBM environment", ["phase4/summary.md"]),
     ("E5: variance-reduced policy evaluation", ["E5/summary.md"]),
     ("E6: variance-reduced policy-gradient training", ["E6/summary.md"]),
@@ -70,16 +71,40 @@ def key_results() -> list[str]:
     e6 = load("E6/acceptance.json")
     if e6:
         for env, v in e6.items():
-            out.append(f"E6 ({env}): final gap closed plain {v['plain']['final_gap_closed']:.3f} vs full VR "
-                       f"{v['full_vr']['final_gap_closed']:.3f}; gradient variance ratio (common policy) "
-                       f"{v['full_vr']['grad_var_ratio_common_mid']:.3g}.")
+            def f(k, v=v):
+                r = v[k]
+                reach = (f", {r['seeds_reaching_95pct']}/5 seeds reach 95% (median {r['episodes_to_95pct_median']:.0f}"
+                         " episodes)" if r["seeds_reaching_95pct"] else ", no seed reaches 95%")
+                return (f"{k} {r['final_stochastic_gap_closed']:.3f} +/- {r['final_stochastic_gap_closed_std']:.3f}"
+                        + reach)
+            out.append(f"E6 ({env}): REINFORCE, gap closed by the stochastic policy after 19,200 episodes: "
+                       + "; ".join(f(k) for k in ("plain", "baseline", "baseline+martingale_cv", "full_vr"))
+                       + f". Gradient variance ratio at the initial policy: martingale CV "
+                       f"{v['baseline+martingale_cv']['grad_var_ratio_init']:.3g}, full VR "
+                       f"{v['full_vr']['grad_var_ratio_init']:.3g}.")
+    e3 = RES / "E3" / "combinations.csv"
+    if e3.exists():
+        d3 = pd.read_csv(e3)
+        h = d3[d3["problem"] == "heston_call"].groupby("method")[["gain", "var_ratio"]].mean()
+        out.append(f"E3 (Heston call): conditional MC + RQMC gain {h.loc['conditional+rqmc', 'gain']:.0f}x vs "
+                   f"conditional MC alone {h.loc['conditional_mc', 'gain']:.0f}x; cross-entropy IS variance ratio "
+                   f"{h.loc['importance_ce_all_dims', 'var_ratio']:.3f} with the tilt on all 64 normals vs "
+                   f"{h.loc['importance_ce_price_dims', 'var_ratio']:.2f} with the tilt on the price normals only.")
+    det = RES / "phase4" / "agreement_detail.csv"
+    if det.exists():
+        dd = pd.read_csv(det)
+        r = dd[(dd["env"] == "drift") & (dd["features"] == "poly4")].mean(numeric_only=True)
+        out.append(f"Phase 4 (drift): FQI's action loses at most 1 USD against the DP optimum in {r['within_1.00']:.3f} "
+                   f"of grid states (mean loss {r['mean_loss']:.2f} USD), though strict agreement is "
+                   f"{r['strict']:.3f}; budget hinge features did not help.")
     e7 = load("E7/acceptance.json")
     if e7:
         a, h = e7["advisor_dp_har"], e7["hold"]
         out.append(f"E7: advisor vs hold on real held-out days: mean P&L {a['mean_pnl']:.1f} vs {h['mean_pnl']:.1f} "
                    f"USD (difference {a['diff_vs_hold']:.1f}, 95% CI [{a['diff_ci_lo']:.1f}, {a['diff_ci_hi']:.1f}]), "
                    f"P&L std ratio {a['std_ratio_vs_hold']:.3f} [{a['std_ratio_ci_lo']:.3f}, "
-                   f"{a['std_ratio_ci_hi']:.3f}].")
+                   f"{a['std_ratio_ci_hi']:.3f}]. The mean difference reflects the window's negative drift "
+                   "(the advisor has no directional view); the risk reduction is what it is built for.")
     return out
 
 

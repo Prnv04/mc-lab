@@ -1,7 +1,7 @@
 # Progress
 
 ## Current state (2026-12-14)
-- **Phase 4 done** (tag `phase-4`). Next: Phase 5 (experiments E3, E5, E6, E7 and the E4 rerun). The full-size E1 run (Phase 2) finished on 2026-12-13; `results/E1/` holds its tables.
+- **Phase 5 done** (tag `phase-5`): E3, E5, E6, E7 full runs, the Phase 4 leftovers, and `results/SUMMARY.md`. Next: Phase 6 (report) after the owner's go-ahead.
 
 ## Done
 ### Phase 0: setup and data
@@ -51,6 +51,18 @@
   - DQN and PPO vs DP, as the share of the gap between holding and DP closed (mean +/- std over 5 seeds): zero drift DQN 0.965 +/- 0.019, PPO 0.980 +/- 0.008; drift DQN 0.917 +/- 0.052 (97.5% of the DP value), PPO 1.018 +/- 0.001 (PPO trades any integer up to the cap, the DP only the 21 grid levels). **DQN misses 95% of the gap in the drift environment** (two of five seeds are well below), though it reaches 97.5% of the value.
 - Risk aversion presets (`results/phase4/gamma_check.json`): Medium gamma 1.689 gives an end-of-day P&L variance ratio of 0.503 against holding (target 0.5); High 0.021; Low 1.0 (on the reference position, costs outweigh the risk at Low and the policy holds).
 
+### Phase 5: experiments
+- E7 (`experiments/e7_backtest.py`, `results/E7/summary.md`): 6 tickers, the last 60 full sessions each (360 ticker-days, 2026-09-17 to 2026-12-11), about 50,000 USD held at the open, budget 25,000 USD, Medium risk aversion, 5-minute decisions replayed on the real 1-minute prices. The advisor (DP with HAR open-to-close variance and intraday seasonality, Abdi-Ranaldo half-spread from the previous 20 sessions) cuts the daily P&L std to 0.424 of holding (95% paired-bootstrap CI 0.372 to 0.484) at 3.05 USD of costs per ticker-day; the same DP with 63-day GBM volatility gives 0.417, so the volatility model barely matters here. The mean P&L difference vs holding (+99 USD, CI 38 to 165) is the window's negative drift, not skill: the advisor has zero drift. 0 budget violations; the advisor never buys (myopic MC does, up to 24,955 of 25,000 USD).
+- E5 (`experiments/e5_policy_eval.py`, `results/E5/summary.md`): value of the DP policy from 256 episodes, 40 replications x 5 seeds. Variance ratios vs plain MC, zero drift / drift: antithetic 7,840 / 5,307, RQMC 1,737 / 1,751, terminal-wealth CV 482 / 2,655, martingale CV 6.0e7 / 2.0e5, martingale CV + RQMC + antithetic 4.3e11 / 3.4e6; all |bias_z| < 1. Policy differences with common random numbers: dp-fqi 460 / 1.6e5, dp-hold 17 / 14, and 1.8e8 / 4.2e5 with the martingale CV as well. Off-policy per-decision IS from epsilon-greedy FQI episodes collapses (effective sample size 2.8 and 3.7 of 256); weighted IS plus the martingale CV cuts its variance by 135x but leaves a bias of -5.4 USD (zero drift).
+- E6 (`experiments/e6_pg_training.py`, `results/E6/summary.md`): REINFORCE (64 episodes per update, 300 updates, 5 seeds) with a HOLD prior. Gradient variance ratio vs plain at the initial policy: martingale CV 3,932 (zero drift) and 132 (drift), full VR (plus Sobol and antithetic) 3,810 and 135; the leave-one-out baseline alone gives about 1. Drift: with the martingale CV all 5 seeds reach 95% of the gap (stochastic policy 0.987 +/- 0.001, median 8,320 episodes); plain and baseline-only reach 0.68 and 0.72 and no seed reaches 95%. Zero drift: no variant reaches HOLD with a stochastic policy, because the whole gap is 1.75 USD per episode and exploring trades cost more; the CV variants get closest (-8.2 vs -18.8 for plain).
+- E3 (`experiments/e3_combinations.py`, `results/E3/summary.md`, `vr/combos.py`): combinations at equal cost, 2^14 paths, 50 replications x 5 seeds. Arithmetic Asian: RQMC-PCA + CV 1,006 +/- 184x vs CV alone 366 +/- 126x and RQMC-bridge alone 30x. Heston: conditional MC + RQMC 119x vs conditional MC 20x. Tails: CE IS alone beats IS + CV (10-day tail 44x vs 8x).
+- Leftovers from Phase 4:
+  - Heston CE IS: restricting the tilt to the price normals (`ce_theta(mask=...)`) moves the variance ratio from 0.050 to 1.20 +/- 0.23 (E3); no longer harmful, but no real gain.
+  - FQI in the drift environment (`experiments/phase4_agreement_detail.py`, `results/phase4/agreement_detail.md`): strict agreement stays 0.653, but FQI's action loses at most 1 USD against the DP optimum in 91.6% of grid states (mean loss 0.25 USD, max 5.3 USD) and its policy value is within 0.06 USD of DP. Budget hinge features (12 knots) lowered agreement to 0.572; the code is kept (off by default). The 90% strict-agreement target remains missed and is reported as such.
+  - E4 at 10:00: an empirical per-horizon shape from the calibration sessions (`--calib-shape`, `results/E4_shape/`) made CRPS worse at every intraday horizon and PIT KS rose from 0.02-0.03 to 0.07; rejected, the original E4 stands.
+  - DQN in the drift environment: not retrained (0.917 +/- 0.052 of the gap stands); E6 shows the variance-reduced policy gradient reaches 0.987 there.
+- `results/SUMMARY.md` (`experiments/make_summary.py`): key results plus every experiment's tables.
+
 ## Decisions
 - Python 3.12 in `.venv`; exact versions pinned in `requirements.txt`.
 - Shared data folder `D:\Projects\Data` (`../Data`) is read-only for this repo; reused data is copied into `data/raw/existing/`. No credentials were found in it.
@@ -88,15 +100,19 @@
 - Phase 4: DQN's action masking is an invalid-action penalty (0.05 in scaled reward units) plus the env-side projection, as PLAN.md specifies.
 - Phase 4: the rollout advisor is checked at 40 random states against the DP Q-values rather than over full episodes (each decision costs a full simulation per candidate). Zero drift: mean loss 0.0005 USD, same action as DP in 97% of states. Drift: mean loss 0.63 USD (FQI greedy 0.32 USD), because the 1 USD minimum gain makes it hold where small gains exist; that is the intended conservatism.
 - Phase 4: Almgren-Chriss and TWAP liquidate to 0 by the close (they are execution schedules); in hold mode that is far from optimal, which the tables show.
+- Phase 5: the machine has 7.6 GB of RAM; experiments run at most 3 worker processes (E6, E7) and E5 computes its reference value in chunks of 4,096 paths. Running several experiments at once exhausted memory (WinError 1450) and also distorts wall-clock gains, so timing-sensitive runs (E3) ran alone.
+- Phase 5: E6's main metric is the value of the stochastic policy (what REINFORCE optimizes); the greedy version of a half-trained softmax policy jumps between HOLD and erratic trades, so it is reported but not used for episodes to 95%. The policy network starts with a HOLD prior (logit +3, p_hold = 0.5) so that exploration does not start from random trading.
+- Phase 5: E7 replays the real 1-minute prices (the shocks are backed out from the real path, and the script checks the P&L matches); the spread is the Abdi-Ranaldo estimate from the previous 20 sessions, clipped to 0.5-20 bp, since quotes are not in the data.
+- Phase 5: E5's bias test includes the reference value's own standard error; without it the combined estimator showed a spurious bias_z of -15.
 
 ## Open questions
-- E4 at 10:00: HAR-RV-IV coverage is slightly low at every level (0.48 / 0.77 / 0.93 against 0.50 / 0.80 / 0.95) and its PIT chi-square rejects uniformity (p = 0.001), while the variance level is right (E[y^2] / E[sigma^2] = 1.01). The shape, not the scale, is off early in the session. Candidate fixes for the Phase 5 E4 run: seasonality from 5-minute rather than 1-minute returns, and a shape fitted per horizon on the calibration sessions.
-- Cross-entropy importance sampling on the Heston call has a variance ratio of 0.011 in the full E1 run (it is much worse than plain MC): the tilt fitted on all 64 Heston normals degenerates. It is unbiased, so it is reported as is; restricting the tilt to the price normals is a possible Phase 5 fix.
-- Phase 4: FQI misses the 90% agreement target in the drift environment (budget kink); DQN closes 92% of the gap there. Possible fixes: budget-aware features (`min(b / S, cap)`), more DQN steps, or Double DQN. Only worth it if E7 shows a real cost.
+- E4 at 10:00: HAR-RV-IV's PIT still rejects uniformity (p = 0.001) though coverage is in range; the calibration-shape fix failed (Phase 5). Seasonality from 5-minute returns is untested.
+- FQI misses the 90% strict-agreement target in the drift environment (0.653), though its loss is small (Phase 5). DQN closes 0.917 of the gap there.
 - `make` is not installed on this Windows machine. Every Makefile target is a plain command; GNU make can be installed (`winget install ezwinports.make`) if the owner wants `make ...` to work.
 
 ## Next step
-- Phase 5: E3 (combinations), E5 (variance-reduced policy evaluation), E6 (variance-reduced policy-gradient training), E7 (advisor backtest on held-out real days with the Phase 3 forecasts), E4 rerun with the 10:00 fix, `results/SUMMARY.md`.
+- Phase 6 (report and figures) after the owner's go-ahead; then the minimal UI (7a). Track A is due Dec 16, 2026.
+- Ask the owner before making the repo public.
 - After TAQ finishes in the Volatility project: `python -m mclab.data.audit`.
 
 ## Push log
