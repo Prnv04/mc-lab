@@ -86,3 +86,17 @@ def test_baseline_schedules():
     for pol in (baselines.twap, baselines.almgren_chriss(spec, day), baselines.myopic_mc(64)):
         out = simulate(spec, day, pol, z)
         assert np.all(out["q_final"] == 0)
+
+
+def test_sb3_agents_train_and_respect_constraints():
+    from mclab.rl import agents
+    spec, day = small(mu_day=0.02)
+    z = np.random.default_rng(4).standard_normal((256, day.n))
+    for discrete in (True, False):
+        if discrete:
+            m = agents.train_dqn(spec, lambda r: day, 400, 0, 0.1, learning_starts=100, buffer_size=1000)
+        else:
+            m = agents.train_ppo(spec, lambda r: day, 512, 0, 0.1, n_envs=2, n_steps=128, batch_size=64)
+        out = simulate(spec, day, agents.sb3_policy(m, discrete), z, keep_paths=True)
+        assert out["spent"].max() <= spec.B_max and out["q_final"].min() >= 0
+        assert np.abs(out["u"]).max() <= spec.cap

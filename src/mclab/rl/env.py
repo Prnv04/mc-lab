@@ -69,6 +69,12 @@ def lam_from_gamma(gamma: float, q0: int, B_max: float, S0: float) -> float:
     return gamma / max(q0 * S0 + B_max, 1.0)
 
 
+def fraction_to_shares(a: np.ndarray, cap: int, deadzone: float = 0.1) -> np.ndarray:
+    """Continuous action in [-1, 1] to shares: |a| below ``deadzone`` is HOLD, the rest maps linearly to the cap."""
+    a = np.clip(np.asarray(a, dtype=float), -1.0, 1.0)
+    return np.rint(np.sign(a) * np.maximum(np.abs(a) - deadzone, 0.0) / (1.0 - deadzone) * cap).astype(np.int64)
+
+
 def action_grid(spec: Spec) -> np.ndarray:
     """At most ``n_levels`` integer actions from ``-cap`` to ``+cap``, including 0, sorted by ``|u|``."""
     g = np.unique(np.round(np.linspace(-spec.cap, spec.cap, spec.n_levels)).astype(np.int64))
@@ -226,7 +232,7 @@ class InventoryEnv(gym.Env):
     def to_shares(self, action: Any) -> int:
         if self.discrete:
             return int(self.grid[int(action)])
-        return int(np.rint(float(np.clip(np.asarray(action).ravel()[0], -1, 1)) * self.spec.cap))
+        return int(fraction_to_shares(np.asarray(action).ravel()[:1], self.spec.cap)[0])
 
     def _obs(self) -> np.ndarray:
         return obs_vector(self.spec, self.day, self.st, np.array([self.rv]))[0]

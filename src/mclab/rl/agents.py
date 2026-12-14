@@ -15,7 +15,7 @@ import torch
 from stable_baselines3 import DQN, PPO
 from stable_baselines3.common.vec_env import DummyVecEnv
 
-from mclab.rl.env import InventoryEnv, Spec, State, action_grid, obs_vector
+from mclab.rl.env import InventoryEnv, Spec, State, action_grid, fraction_to_shares, obs_vector
 from mclab.rl.market import Day
 
 DaySampler = Callable[[np.random.Generator], Day]
@@ -57,5 +57,5 @@ def sb3_policy(model: Any, discrete: bool):
         a, _ = model.predict(obs_vector(spec, day, st, rv), deterministic=True)
         if discrete:
             return action_grid(spec)[np.asarray(a, dtype=np.int64).ravel()]
-        return np.rint(np.clip(np.asarray(a, dtype=float).ravel(), -1, 1) * spec.cap).astype(np.int64)
+        return fraction_to_shares(np.asarray(a, dtype=float).ravel(), spec.cap)
     return pol

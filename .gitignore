@@ -34,3 +34,4 @@ web/.env*
 *.egg-info/
 build/
 dist/
+results/phase4_smoke/
