@@ -1,0 +1,367 @@
+"""Forecasts, advisor sessions and the VR lab race, independent of the web layer.
+
+All numbers are model outputs with their numerical (simulation) error and model
+spread reported separately; nothing here is a certain forecast, and nothing here
+ever places an order: the advisor only advises.
+"""
+
+from __future__ import annotations
+
+import math
+import threading
+import time
+import uuid
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+import numpy as np
+import pandas as pd
+
+from mclab.api import daymodel
+from mclab.api.db import DB
+from mclab.api.market import SESSION_MINUTES, Market, five_minute_rv
+from mclab.config import load_config
+from mclab.models import intraday
+from mclab.models.base import Innovation
+from mclab.models.forecast import LEVELS, build_forecast
+from mclab.rl import dp_solver
+from mclab.rl.costs import CostModel
+from mclab.rl.env import Spec, State, default_cap, lam_from_gamma, project
+from mclab.rl.market import Day, interval_weights
+from mclab.rl.rollout_advisor import advise
+
+CFG = load_config()
+ADV = CFG["advisor"]
+HORIZON_DAYS = {"eod": 0, "1d": 1, "1w": 5, "1m": 21}
+FAN_LEVELS = (0.05, 0.25, 0.50, 0.75, 0.95)
+DP_MEMORY_LIMIT = 400e6  # bytes for the DP value table; larger settings are refused
+
+
+# --------------------------------------------------------------------------- forecasts
+
+def k_rv(symbol: str, session: pd.Timestamp) -> float:
+    """Ratio of 5-minute RV to squared open-to-close returns over the previous 250 days (as in E4)."""
+    p = daymodel.panel(symbol)
+    h = p[p.index < session].tail(250)
+    return float(h["rv"].mean() / (h["r_oc"] ** 2).mean())
+
+
+def member_variances(di: daymodel.DayInputs, tau: int, rv5: float, kr: float, n_days: int) -> dict[str, float]:
+    """Variance of ``log(S_T / S_now)`` per member: rest of today (with intraday shrinkage) plus ``n_days`` days."""
+    out = {}
+    for m, v in di.members.items():
+        rod = float(intraday.rest_of_day_variance(np.array([v["var_oc"]]), di.minute_weights[None, :], tau,
+                                                  np.array([rv5]), np.array([kr]), daymodel.KAPPA)[0])
+        out[m] = rod + n_days * v["var_cc"]
+    return out
+
+
+def _innovation(di: daymodel.DayInputs, m: str, n_days: int) -> Innovation:
+    # sums of several days' shocks are close to normal; one day keeps the member's own shape
+    return di.innovations[m] if n_days <= 1 else Innovation("normal")
+
+
+def forecast(market: Market, ticker: str, horizon: str = "eod", model: str = "ensemble", n: int = 8192,
+             seed: int = 0) -> dict[str, Any]:
+    if horizon not in HORIZON_DAYS:
+        raise ValueError(f"horizon must be one of {list(HORIZON_DAYS)}")
+    session = market.session()
+    di = daymodel.day_inputs(ticker, session)
+    tau = int(math.floor(market.minute()))
+    bars = market.bars(ticker)
+    S, price_src = market.last_price(ticker)
+    kr = k_rv(ticker, session)
+    nd = HORIZON_DAYS[horizon]
+    var = member_variances(di, tau, five_minute_rv(bars), kr, nd)
+    names = list(var) if model == "ensemble" else [model]
+    if any(m not in var for m in names):
+        raise ValueError(f"model must be 'ensemble' or one of {list(var)}")
+    weights = {m: 1.0 / len(names) for m in names}
+    notes = list(di.notes)
+    if model == "ensemble":
+        notes.append("ensemble: equal weights over HAR-RV-IV, GJR-GARCH-t and GBM (63-day volatility)")
+    if nd > 1:
+        notes.append(f"{horizon}: today's remaining variance plus {nd} days at the next-day forecast "
+                     "(flat term structure), normal shocks")
+    if tau >= SESSION_MINUTES and horizon == "eod":
+        notes.append("the session is over: the close is known")
+    if all(v <= 0 for v in var.values()):
+        var = {m: 1e-16 for m in var}
+    fc = build_forecast(ticker, f"{session.date()} minute {tau}", horizon,
+                        {m: (max(var[m], 1e-16), _innovation(di, m, nd)) for m in names}, weights, n=n, seed=seed)
+    fc.notes.extend(notes)
+
+    # fan: quantiles of the price over time, from one set of standardized draws per member
+    if nd == 0:
+        w = di.minute_weights
+        grid = np.arange(tau, SESSION_MINUTES + 1, 5)
+        if grid[-1] != SESSION_MINUTES:
+            grid = np.append(grid, SESSION_MINUTES)
+        w_rem = max(w[tau:].sum(), 1e-12)
+        share = np.array([w[tau:g].sum() / w_rem for g in grid])
+        labels = [f"minute {int(g)}" for g in grid]
+    else:
+        rod = member_variances(di, tau, five_minute_rv(bars), kr, 0)
+        share = None
+        labels = ["now"] + [f"day {d}" for d in range(1, nd + 1)]
+    per = n // len(names)
+    fan = []
+    eps = {m: _innovation(di, m, nd).sample(per, seed + 31 * j) for j, m in enumerate(names)}
+    for i in range(len(labels)):
+        if share is not None:
+            draws = np.concatenate([np.sqrt(var[m] * share[i]) * eps[m] for m in names])
+        else:
+            v_i = {m: (rod[m] + i * di.members[m]["var_cc"]) if i > 0 else 0.0 for m in names}
+            draws = np.concatenate([np.sqrt(v_i[m]) * eps[m] for m in names])
+        fan.append({"t": labels[i], **{f"p{int(lv * 100)}": float(S * np.exp(np.quantile(draws, lv)))
+                                      for lv in FAN_LEVELS}})
+    terminal = S * np.exp(np.concatenate([np.sqrt(var[m]) * eps[m] for m in names]))
+    counts, edges = np.histogram(terminal, bins=50)
+
+    st, se, sp = fc.stats, fc.numerical_se, fc.model_spread
+    price_q = {f"q{lv:g}": S * math.exp(st[f"q{lv:g}"]) for lv in LEVELS}
+    return {
+        "ticker": ticker, "mode": market.mode, "session": str(session.date()), "minute": tau,
+        "price": S, "price_source": price_src, "horizon": horizon, "model": model,
+        "stats": st, "price_quantiles": price_q,
+        "p_up": st["p_up"], "var95_usd_per_share": S * st["var95"], "es95_usd_per_share": S * st["es95"],
+        "numerical_se": se, "model_spread": sp,
+        # badge: errors of the 5% and 95% price bounds (the median is the current price under zero drift)
+        "error_badge": {"simulation_error_usd": S * max(se.get("q0.05", 0.0), se.get("q0.95", 0.0)),
+                        "model_uncertainty_usd": S * max(sp.get("q0.05", 0.0), sp.get("q0.95", 0.0)),
+                        "on": "5% and 95% price bounds"},
+        "weights": fc.weights, "n_draws": fc.n_draws, "notes": fc.notes,
+        "fan": fan, "histogram": {"edges": edges.tolist(), "counts": counts.tolist()},
+        "member_variance": var,
+    }
+
+
+# --------------------------------------------------------------------------- advisor
+
+@dataclass
+class AdvisorSettings:
+    ticker: str
+    shares: int
+    budget_usd: float
+    interval_min: int = 5
+    eod_mode: Literal["hold", "flat"] = "hold"
+    flat_target: Literal["zero", "initial"] = "zero"
+    risk: Literal["low", "medium", "high"] = "medium"
+    allow_short: bool = False
+    max_shares_per_trade: int | None = None
+
+    def validate(self) -> None:
+        if self.shares < 0:
+            raise ValueError("shares must be 0 or more")
+        if not (self.budget_usd >= 0 and math.isfinite(self.budget_usd)):
+            raise ValueError("budget_usd must be a finite number, 0 or more")
+        if self.interval_min not in (1, 2, 3, 4, 5):
+            raise ValueError("interval_min must be 1 to 5")
+        if self.allow_short:
+            raise ValueError("short selling is not supported yet: the exact solver keeps holdings at 0 or more")
+        if self.max_shares_per_trade is not None and self.max_shares_per_trade < 1:
+            raise ValueError("max_shares_per_trade must be at least 1")
+
+
+@dataclass
+class AdvisorSession:
+    id: str
+    settings: AdvisorSettings
+    session: pd.Timestamp
+    mode: str
+    spec: Spec
+    day: Day
+    dp: dp_solver.DPSolution
+    S_open: float
+    q: int
+    b: float
+    spent: float = 0.0
+    last_t: int = -1
+    history: list[dict] = field(default_factory=list)
+    closed: bool = False
+    lock: threading.Lock = field(default_factory=threading.Lock)
+
+    @property
+    def dt(self) -> int:
+        return self.settings.interval_min
+
+
+def build_day(di: daymodel.DayInputs, S0: float, dt: int) -> Day:
+    n = SESSION_MINUTES // dt
+    w = interval_weights(di.minute_weights, dt)
+    vol = di.minute_volume[: n * dt].reshape(n, dt).sum(axis=1)
+    return Day(S0=S0, var=di.members["har_rv_iv"]["var_oc"] * w, volume=np.maximum(vol, 1.0), mu=np.zeros(n))
+
+
+def make_spec(s: AdvisorSettings, S0: float, half_spread: float) -> Spec:
+    gamma = float(ADV["risk_gamma"][s.risk])
+    cap = s.max_shares_per_trade or default_cap(s.shares, s.budget_usd, S0)
+    costs = CostModel(half_spread=half_spread, eta=float(ADV["impact_eta"]), fee=float(ADV["fee_per_share"]))
+    target = 0 if s.flat_target == "zero" else s.shares
+    return Spec(q0=s.shares, B_max=float(s.budget_usd), cap=int(cap), lam=lam_from_gamma(gamma, s.shares, s.budget_usd, S0),
+                costs=costs, mode=s.eod_mode, target=target, recycle=bool(ADV.get("recycle_sale_proceeds", False)))
+
+
+def check_solver_size(spec: Spec, day: Day, nb: int = 3, nx: int = 31) -> None:
+    S_min = day.S0 * math.exp(-4.0 * day.sigma_day)
+    nq = spec.q0 + int(spec.B_max / S_min) + 2
+    size = (day.n + 1) * nq * nb * nx * 8
+    if size > DP_MEMORY_LIMIT:
+        raise ValueError(f"position plus budget too large for the exact solver at a {SESSION_MINUTES // day.n}-minute "
+                         f"interval ({nq} share levels); use a longer interval or a smaller position")
+
+
+class Advisor:
+    """Advisor sessions: each holds an exact DP base policy and gives rollout advice at its decision times."""
+
+    def __init__(self, market: Market, db: DB, n_paths: int = 2048, n_rep: int = 8) -> None:
+        self.market, self.db = market, db
+        self.sessions: dict[str, AdvisorSession] = {}
+        self.n_paths, self.n_rep = n_paths, n_rep
+
+    def create(self, s: AdvisorSettings) -> AdvisorSession:
+        s.validate()
+        session = self.market.session()
+        di = daymodel.day_inputs(s.ticker, session)
+        S_open = self.market.open_price(s.ticker) or self.market.last_price(s.ticker)[0]
+        day = build_day(di, S_open, s.interval_min)
+        spec = make_spec(s, S_open, di.half_spread)
+        check_solver_size(spec, day)
+        dp = dp_solver.solve(spec, day, nb=3)
+        sess = AdvisorSession(uuid.uuid4().hex[:12], s, session, self.market.mode, spec, day, dp, S_open,
+                              q=s.shares, b=float(s.budget_usd))
+        self.sessions[sess.id] = sess
+        self.db.add_session(sess.id, pd.Timestamp.now().isoformat(), sess.mode, str(session.date()), s.ticker,
+                            {**s.__dict__, "half_spread": di.half_spread, "S_open": S_open, "lam": spec.lam,
+                             "cap": spec.cap})
+        return sess
+
+    def decision_index(self, sess: AdvisorSession) -> int:
+        return int(math.floor(self.market.minute() / sess.dt))
+
+    def recommend(self, sid: str, force: bool = False) -> dict[str, Any]:
+        """Advice for the current decision interval (computed once per interval unless ``force``)."""
+        sess = self.sessions[sid]
+        with sess.lock:
+            t = self.decision_index(sess)
+            if t >= sess.day.n:
+                return self._close(sess)
+            if t <= sess.last_t and sess.history and not force:
+                return sess.history[-1]
+            S, src = self.market.last_price(sess.settings.ticker)
+            bars = self.market.bars(sess.settings.ticker)
+            st = State(t, np.array([S]), np.array([sess.q], dtype=np.int64), np.array([sess.b]), sess.S_open,
+                       np.array([sess.spent]), np.array([five_minute_rv(bars)]))
+            day, spec = sess.day, sess.spec
+            t0 = time.perf_counter()
+            adv = advise(spec, day, st, sess.dp.policy, n_paths=self.n_paths, n_rep=self.n_rep,
+                         level=float(ADV["ci_level"]), min_gain=float(ADV["min_gain_usd"]), seed=t)
+            V = float(day.volume[t])
+            u = int(adv.u)
+            # hard constraints again, outside the rollout: budget (costs included), cap, no shorting
+            u_ok = int(project(spec, np.array([u]), np.array([sess.q], dtype=np.int64), np.array([sess.b]),
+                               np.array([S]), V)[0])
+            if u_ok != u or u not in adv.actions:
+                u, reason = 0, "advice projected to HOLD by the budget or position limits"
+            else:
+                reason = adv.reason
+            cost = float(spec.costs.cost(np.array([u]), np.array([S]), V)[0])
+            spend = float(spec.costs.spend(np.array([u]), np.array([S]), V)[0])
+            # hard budget constraint, checked again outside the environment's projection
+            if u > 0 and spend > sess.b + 1e-9:
+                raise RuntimeError("internal error: advice exceeds the remaining budget")
+            if u < 0 and not spec.allow_short and sess.q + u < 0:
+                raise RuntimeError("internal error: advice sells more shares than held")
+            i = int(np.flatnonzero(adv.actions == u)[0]) if u in adv.actions else 0
+            minutes_to_next = max((t + 1) * sess.dt - self.market.minute(), 0.0)
+            rec = {
+                "session_id": sid, "mode": sess.mode, "session": str(sess.session.date()), "ticker": sess.settings.ticker,
+                "minute": int(self.market.minute()), "t": t, "price": S, "price_source": src,
+                "action": u, "label": "BUY" if u > 0 else "SELL" if u < 0 else "HOLD", "shares": abs(u),
+                "gain": float(adv.gain[i]), "gain_lo": float(adv.lo[i]), "gain_hi": float(adv.hi[i]),
+                "ci_level": float(ADV["ci_level"]), "numerical_se": float(adv.numerical_se[i]),
+                "cost": cost, "spend": spend, "q": sess.q, "budget_left": sess.b, "budget_max": spec.B_max,
+                "budget_used": spec.B_max - sess.b, "reason": reason,
+                "next_update_in_min": round(minutes_to_next, 2),
+                "candidates": adv.table(), "inputs": {
+                    "half_spread_bp": spec.costs.half_spread * 1e4, "impact_eta": spec.costs.eta,
+                    "risk": sess.settings.risk, "lam": spec.lam, "cap": spec.cap, "interval_min": sess.dt,
+                    "eod_mode": spec.mode, "var_oc_har": float(day.var.sum()), "drift": "zero (no validated signal)",
+                    "data": "IEX real time (live) or stored SIP 1-minute bars (replay)"},
+                "compute_seconds": round(time.perf_counter() - t0, 3),
+                "disclaimer": "Model-based suggestion, not financial advice; no order is ever placed.",
+            }
+            self.db.add_recommendation({k: rec[k] for k in (
+                "session_id", "mode", "session", "ticker", "minute", "t", "price", "q", "budget_left", "action",
+                "gain", "gain_lo", "gain_hi", "cost")} | {"reason": reason,
+                "created": pd.Timestamp.now().isoformat(),
+                "state": {"t": t, "S": S, "q": sess.q, "b": sess.b, "spent": sess.spent}})
+            # paper trading: the session assumes the advice is followed
+            sess.q += u
+            sess.b -= spend
+            sess.spent += spend
+            sess.last_t = t
+            rec_after = {"q_after": sess.q, "budget_left_after": sess.b}
+            rec.update(rec_after)
+            sess.history.append(rec)
+            return rec
+
+    def _close(self, sess: AdvisorSession) -> dict[str, Any]:
+        S, src = self.market.last_price(sess.settings.ticker)
+        if not sess.closed:
+            if sess.mode == "replay" or self.market.minute() >= SESSION_MINUTES:
+                self.db.set_outcome(sess.id, S)
+            sess.closed = True
+        return {"session_id": sess.id, "label": "CLOSED", "action": 0, "shares": 0, "price": S,
+                "price_source": src, "q": sess.q, "budget_left": sess.b, "budget_max": sess.spec.B_max,
+                "reason": "the session is over", "minute": int(self.market.minute())}
+
+    def summary(self, sid: str) -> dict[str, Any]:
+        sess = self.sessions[sid]
+        return {"session_id": sid, "settings": sess.settings.__dict__, "mode": sess.mode,
+                "session": str(sess.session.date()), "q": sess.q, "budget_left": sess.b,
+                "budget_max": sess.spec.B_max, "half_spread_bp": sess.spec.costs.half_spread * 1e4,
+                "cap": sess.spec.cap, "history": sess.history[-200:]}
+
+
+# --------------------------------------------------------------------------- VR lab race
+
+def lab_race(problem_name: str, methods: list[str], n_paths: int = 4096, n_rep: int = 20,
+             seed: int = 0) -> Iterator[dict[str, Any]]:
+    """Equal-path race: after each replication, running mean, standard error, time and gain per method."""
+    from mclab.vr.core import run, split_seeds
+    from mclab.vr.problems import standard_problems
+    from mclab.vr.registry import METHODS, applicable
+
+    probs = {p.name: p for p in standard_problems()}
+    if problem_name not in probs:
+        raise ValueError(f"problem must be one of {list(probs)}")
+    prob = probs[problem_name]
+    ok = applicable(problem_name)
+    bad = [m for m in methods if m not in ok]
+    if bad:
+        raise ValueError(f"not applicable to {problem_name}: {bad}; choose from {ok}")
+    methods = ["plain_mc"] + [m for m in methods if m != "plain_mc"]
+    n_paths = int(min(max(n_paths, 256), 2**16))
+    n_rep = int(min(max(n_rep, 2), 100))
+    vals: dict[str, list[float]] = {m: [] for m in methods}
+    secs: dict[str, float] = dict.fromkeys(methods, 0.0)
+    exact = float(prob.exact) if hasattr(prob, "exact") else None
+    for r, s in enumerate(split_seeds(seed, n_rep)):
+        rows = []
+        for m in methods:
+            fn, opts, _ = METHODS[m]
+            e = run(fn, prob, n_paths, s, **opts)
+            vals[m].append(e.value)
+            secs[m] += e.wall_time
+        base_var = np.var(vals["plain_mc"], ddof=1) if r else np.nan
+        for m in methods:
+            v = np.asarray(vals[m])
+            var = float(np.var(v, ddof=1)) if r else float("nan")
+            gain = (base_var * secs["plain_mc"]) / (var * secs[m]) if r and var > 0 else float("nan")
+            rows.append({"method": m, "mean": float(v.mean()), "stderr": math.sqrt(var / len(v)) if r else None,
+                         "seconds": secs[m], "var_ratio": float(base_var / var) if r and var > 0 else None,
+                         "gain": float(gain) if math.isfinite(gain) else None, "last": float(v[-1])})
+        yield {"problem": problem_name, "exact": exact, "replication": r + 1, "n_rep": n_rep,
+               "n_paths": n_paths, "methods": rows}

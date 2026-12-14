@@ -7,7 +7,7 @@ PY ?= .venv/bin/python
 endif
 export PYTHONPATH := src
 
-.PHONY: setup data data-scratch check-keys test test-all lint push exp all
+.PHONY: setup data data-scratch check-keys test test-all lint push exp all api api-live replay
 
 setup:
 	python -m venv .venv
@@ -35,6 +35,15 @@ test:
 
 test-fast:
 	$(PY) -m pytest -q -m "not slow"
+
+api:
+	$(PY) -m mclab.api
+
+api-live:
+	MCLAB_MODE=live $(PY) -m mclab.api
+
+replay:
+	MCLAB_REPLAY=$(DATE) MCLAB_REPLAY_SPEED=$(or $(SPEED),10) $(PY) -m mclab.api
 
 push:
 	bash scripts/git_step.sh "$(MSG)"

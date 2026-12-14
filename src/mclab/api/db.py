@@ -1,0 +1,82 @@
+"""SQLite log of advisor sessions and every recommendation, with the outcome observed later.
+
+This is the paper-trading record of PLAN.md Phase 6: nothing is ever sent to a broker.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from pathlib import Path
+from typing import Any
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS sessions (
+  id TEXT PRIMARY KEY, created TEXT, mode TEXT, session TEXT, ticker TEXT, settings TEXT
+);
+CREATE TABLE IF NOT EXISTS recommendations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id TEXT, created TEXT, mode TEXT, session TEXT, ticker TEXT, minute INTEGER, t INTEGER,
+  price REAL, q INTEGER, budget_left REAL, action INTEGER, gain REAL, gain_lo REAL, gain_hi REAL,
+  cost REAL, reason TEXT, state TEXT,
+  close_price REAL, realized_gain REAL
+);
+CREATE INDEX IF NOT EXISTS rec_session ON recommendations(session_id);
+"""
+
+
+class DB:
+    def __init__(self, file: Path | str) -> None:
+        self.file = str(file)
+        if self.file != ":memory:":
+            Path(self.file).parent.mkdir(parents=True, exist_ok=True)
+        self.conn = sqlite3.connect(self.file, check_same_thread=False)
+        self.conn.row_factory = sqlite3.Row
+        self.lock = threading.Lock()
+        with self.lock:
+            self.conn.executescript(SCHEMA)
+
+    def add_session(self, sid: str, created: str, mode: str, session: str, ticker: str, settings: dict) -> None:
+        with self.lock, self.conn:
+            self.conn.execute("INSERT INTO sessions VALUES (?,?,?,?,?,?)",
+                              (sid, created, mode, session, ticker, json.dumps(settings)))
+
+    def add_recommendation(self, row: dict[str, Any]) -> int:
+        row = dict(row)
+        row["state"] = json.dumps(row.get("state", {}))
+        cols = ",".join(row)
+        with self.lock, self.conn:
+            cur = self.conn.execute(f"INSERT INTO recommendations ({cols}) VALUES ({','.join('?' * len(row))})",
+                                    tuple(row.values()))
+            return int(cur.lastrowid)
+
+    def set_outcome(self, session_id: str, close_price: float) -> int:
+        """Fill the close price and realized gain over HOLD (``u (S_close - S) - cost``) of a session's rows."""
+        with self.lock, self.conn:
+            cur = self.conn.execute(
+                "UPDATE recommendations SET close_price = ?, realized_gain = action * (? - price) - cost "
+                "WHERE session_id = ? AND close_price IS NULL", (close_price, close_price, session_id))
+            return cur.rowcount
+
+    def recommendations(self, session_id: str | None = None, limit: int = 500) -> list[dict]:
+        q = "SELECT * FROM recommendations"
+        args: tuple = ()
+        if session_id:
+            q += " WHERE session_id = ?"
+            args = (session_id,)
+        with self.lock:
+            rows = self.conn.execute(q + " ORDER BY id DESC LIMIT ?", (*args, limit)).fetchall()
+        out = [dict(r) for r in rows]
+        for r in out:
+            r["state"] = json.loads(r["state"] or "{}")
+        return out
+
+    def record(self) -> dict[str, Any]:
+        """Paper-trading record: recommendations with an observed outcome, and trades among them."""
+        with self.lock:
+            r = self.conn.execute(
+                "SELECT COUNT(*) n, SUM(action != 0) trades, AVG(CASE WHEN action != 0 THEN realized_gain END) "
+                "mean_trade_gain, SUM(realized_gain) total_gain, AVG(CASE WHEN action != 0 THEN gain END) "
+                "mean_expected_gain FROM recommendations WHERE close_price IS NOT NULL").fetchone()
+        return dict(r)

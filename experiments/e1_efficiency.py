@@ -23,44 +23,18 @@ import pandas as pd
 from mclab.eval.efficiency import gain, measure
 from mclab.vr import (
     basic,
-    conditional,
-    control_variates,
     greeks,
-    hermite_cv,
-    importance,
     lsmc,
-    moment_matching,
-    qmc,
 )
-from mclab.vr import stratified as st
 from mclab.vr.greeks_aad import aad
-from mclab.vr.mlmc import as_method
 from mclab.vr.problems import AmericanPutProblem, GBMProblem, standard_problems
 from mclab.vr.reference import reference_stderr
+from mclab.vr.registry import METHODS
 
 OUT = Path(__file__).resolve().parents[1] / "results" / "E1"
 SEEDS = [0, 1, 2, 3, 4]
 
-# name -> (function, options, applicable problems or None for all)
-METHODS: dict[str, tuple] = {
-    "plain_mc": (basic.plain_mc, {}, None),
-    "antithetic": (basic.antithetic, {}, None),
-    "control_variate": (control_variates.control_variate, {}, None),
-    "importance_ce": (importance.importance, {"how": "ce"}, None),
-    "importance_ghs": (importance.importance, {"how": "ghs"}, {"call_atm", "call_otm20", "asian_arith"}),
-    "stratified_prop": (st.stratified, {}, None),
-    "stratified_neyman": (st.stratified, {"alloc": "neyman"}, None),
-    "latin_hypercube": (st.latin_hypercube, {}, None),
-    "rqmc_standard": (qmc.qmc, {"construction": "standard"}, None),
-    "rqmc_bridge": (qmc.qmc, {"construction": "brownian_bridge"}, None),
-    "rqmc_pca": (qmc.qmc, {"construction": "pca"}, None),
-    "moment_matching": (moment_matching.moment_matching, {}, None),
-    "conditional_mc": (conditional.heston_conditional, {}, {"heston_call"}),
-    "hermite_cv": (hermite_cv.hermite_cv, {}, None),
-    "hermite_cv_learned": (hermite_cv.hermite_cv, {"learned": True}, None),
-    "mlmc": (as_method("mlmc"), {}, {"heston_call"}),
-    "mlqmc": (as_method("mlqmc"), {}, {"heston_call"}),
-}
+# name -> (function, options, applicable problems or None for all); shared with the API's VR lab
 
 
 def pm(x: pd.Series) -> str:

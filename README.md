@@ -16,7 +16,7 @@ Final project for ELEN E6885 (Reinforcement Learning), Columbia, Fall 2026.
 | 3 | Calibration and forecast accuracy | done (tag `phase-3`) |
 | 4 | RL inventory advisor | done (tag `phase-4`) |
 | 5 | Experiments | done (tag `phase-5`) |
-| 6 | Backend API | not started |
+| 6 | Backend API | done (tag `phase-6`) |
 | 7a | Minimal UI | not started |
 
 ## Setup
@@ -31,3 +31,23 @@ make test
 ```
 
 The plan is in `PLAN.md`; progress notes are in `PROGRESS.md`.
+
+## API (Phase 6)
+
+```
+python -m mclab.api                          # replay of the last stored session at 1x, http://127.0.0.1:8000/docs
+MCLAB_REPLAY=2026-12-11 MCLAB_REPLAY_SPEED=10 python -m mclab.api
+MCLAB_MODE=live python -m mclab.api          # today's IEX bars from the Alpaca market-data API (keys in .env)
+```
+
+| Route | What it returns |
+|---|---|
+| `GET /status`, `GET /universe`, `GET /quote/{ticker}` | mode, replay clock, NYSE open/next open; symbols; last price and day change |
+| `GET /forecast/{ticker}?horizon=eod\|1d\|1w\|1m&model=ensemble&n=8192` | price quantiles, fan chart to the horizon, terminal histogram, P(up), VaR/ES, `numerical_se` and `model_spread` separately |
+| `POST /lab/run` | VR race at equal paths, one JSON line per replication (running mean, standard error, time, gain) |
+| `POST /advisor/session`, `GET /advisor/{id}/recommendation`, `GET /advisor/{id}/log` | advisor session (holdings, max buy budget, interval, end-of-day mode, risk); BUY/SELL/HOLD with the expected change in end-of-day P&L and its 90% CI; the logged record |
+| `GET /accuracy` | E4 forecast accuracy, E7 backtest, the paper-trading record, data freshness |
+| `POST /replay` | change the replayed session, speed (1x to 60x), minute, pause/resume |
+| `WS /stream` | send `{"subscribe": ["SPY"], "sessions": ["<id>"]}`; receive tick, forecast, recommendation and replay messages |
+
+The advisor only advises: no broker trading or order endpoint is ever called (a test checks the source). The max buy budget is enforced by the environment's projection, again by the API before any advice is returned, and is tested with a faulty rollout that asks for unlimited buys. Every recommendation is stored in SQLite (`data/cache/api.sqlite`) with its state, and the close price and realized gain over holding are filled in when the session ends.
