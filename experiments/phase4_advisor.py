@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
+from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 import pandas as pd
@@ -28,6 +29,7 @@ from mclab.rl.market import gbm_day
 from mclab.rl.rollout_advisor import advise
 
 SEEDS = [0, 1, 2, 3, 4]
+WORKERS = 6  # parallel agent training processes (the machine has 12 logical cores, shared)
 REF = dict(S0=500.0, sigma_day=0.012, q0=200, B_max=50_000.0, half_spread=2e-4, eta=0.1, daily_volume=7.8e6, dt=5)
 ENVS = {"zero_drift": 0.0, "drift": 0.004}
 TIE_USD = 0.01  # FQI "agrees up to ties" if its action is within this many dollars of the DP optimum
@@ -90,6 +92,21 @@ def agreement(dp: dp_solver.DPSolution, f: fqi.FQISolution, x_sd: float = 3.0) -
         rows = np.arange(len(a_dp))
         ties.append(np.mean(Qd[rows, a_f] >= Qd[rows, a_dp] - TIE_USD))
     return float(np.mean(strict)), float(np.mean(ties))
+
+
+def train_eval(job: tuple) -> dict:
+    """Train one agent (in a worker process) and evaluate it on the shared CRN paths."""
+    algo, seed, gamma, mu, steps, scale, n_eval, env_name = job
+    spec, day = make(gamma, mu)
+    z = np.random.default_rng(999).standard_normal((n_eval, day.n))
+    t0 = time.time()
+    if algo == "dqn":
+        m = agents.train_dqn(spec, lambda r: day, steps, seed, scale, learning_starts=min(5_000, steps // 2))
+    else:
+        m = agents.train_ppo(spec, lambda r: day, steps, seed, scale, **PPO_KW)
+    secs = time.time() - t0
+    res = evaluate(spec, day, agents.sb3_policy(m, algo == "dqn"), z)
+    return {"env": env_name, "policy": algo, "seed": seed, "train_s": secs, **res}
 
 
 def rollout_check(spec: Spec, day, dp, f, n_states: int, env: str, seed: int = 7) -> list[dict]:
@@ -169,14 +186,12 @@ def main() -> None:
             st, ti = agreement(dp, f)
             agree_rows.append({"env": env_name, "seed": s, "strict": st, "up_to_ties": ti})
             print(f"    agreement strict {st:.3f}, up to ties {ti:.3f}", flush=True)
-        for s in seeds:
-            t0 = time.time()
-            m = agents.train_dqn(spec, lambda r, _d=day: _d, steps["dqn"], s, scale,
-                                 learning_starts=min(5_000, steps["dqn"] // 2))
-            add("dqn", s, agents.sb3_policy(m, True), time.time() - t0)
-            t0 = time.time()
-            m = agents.train_ppo(spec, lambda r, _d=day: _d, steps["ppo"], s, scale, **PPO_KW)
-            add("ppo", s, agents.sb3_policy(m, False), time.time() - t0)
+        jobs = [(algo, s, g_med, mu, steps[algo], scale, n_eval, env_name) for algo in ("dqn", "ppo") for s in seeds]
+        with ProcessPoolExecutor(max_workers=min(WORKERS, len(jobs))) as pool:
+            for row in pool.map(train_eval, jobs):
+                rows.append(row)
+                print(f"  {row['policy']} seed {row['seed']}: value {row['value']:.3f} +/- {row['value_se']:.3f} "
+                      f"({row['train_s']:.0f} s)", flush=True)
         # the rollout advisor costs a full simulation per decision, so it is checked state by state:
         # at random states, the loss (DP Q-values, USD) of its choice against FQI's greedy choice
         roll_rows.extend(rollout_check(spec, day, dp, fsols[seeds[0]], n_roll, env_name))
