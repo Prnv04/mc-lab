@@ -1,9 +1,12 @@
 {
-  "n_paths": 8192,
-  "n_rep": 10,
+  "n_paths": 16384,
+  "n_rep": 50,
   "seeds": [
     0,
-    1
+    1,
+    2,
+    3,
+    4
   ],
-  "quick": true
+  "quick": false
 }
