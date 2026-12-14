@@ -2,9 +2,9 @@
   "zero_drift": {
     "plain": {
       "final_gap_closed": 0.0,
-      "final_gap_closed_std": NaN,
-      "final_stochastic_gap_closed": -19.833671050336402,
-      "final_stochastic_gap_closed_std": NaN,
+      "final_gap_closed_std": 0.0,
+      "final_stochastic_gap_closed": -18.826242374596838,
+      "final_stochastic_gap_closed_std": 0.7906254462638173,
       "seeds_reaching_95pct": 0,
       "episodes_to_95pct_median": NaN,
       "grad_var_ratio_init": 1.0,
@@ -12,45 +12,45 @@
       "grad_var_ratio_common_mid": 1.0
     },
     "baseline": {
-      "final_gap_closed": 0.0,
-      "final_gap_closed_std": NaN,
-      "final_stochastic_gap_closed": -19.68979994852924,
-      "final_stochastic_gap_closed_std": NaN,
+      "final_gap_closed": -3.4057637157207643,
+      "final_gap_closed_std": 7.615519183653897,
+      "final_stochastic_gap_closed": -18.898738475707056,
+      "final_stochastic_gap_closed_std": 0.6481314770824232,
       "seeds_reaching_95pct": 0,
       "episodes_to_95pct_median": NaN,
-      "grad_var_ratio_init": 1.0079730465568906,
-      "grad_var_ratio_own_mid": 0.9973170654720105,
-      "grad_var_ratio_common_mid": 0.9927095809118314
+      "grad_var_ratio_init": 0.9952751042511301,
+      "grad_var_ratio_own_mid": 1.2352297141932185,
+      "grad_var_ratio_common_mid": 0.989530828442205
     },
     "baseline+martingale_cv": {
-      "final_gap_closed": -14.874352215068436,
-      "final_gap_closed_std": NaN,
-      "final_stochastic_gap_closed": -15.860947692674118,
-      "final_stochastic_gap_closed_std": NaN,
+      "final_gap_closed": -5.763811995193832,
+      "final_gap_closed_std": 5.279635625721058,
+      "final_stochastic_gap_closed": -8.24489391399452,
+      "final_stochastic_gap_closed_std": 6.553180910446287,
       "seeds_reaching_95pct": 0,
       "episodes_to_95pct_median": NaN,
-      "grad_var_ratio_init": 3470.5106131096422,
-      "grad_var_ratio_own_mid": 2451.7137989338707,
-      "grad_var_ratio_common_mid": 4276.615282856474
+      "grad_var_ratio_init": 3931.766320529339,
+      "grad_var_ratio_own_mid": 4256.274050942428,
+      "grad_var_ratio_common_mid": 3919.2574919730273
     },
     "full_vr": {
-      "final_gap_closed": -14.874352215068436,
-      "final_gap_closed_std": NaN,
-      "final_stochastic_gap_closed": -15.96578376255382,
-      "final_stochastic_gap_closed_std": NaN,
+      "final_gap_closed": -7.876558298214116,
+      "final_gap_closed_std": 6.384807261444578,
+      "final_stochastic_gap_closed": -8.386653388625785,
+      "final_stochastic_gap_closed_std": 6.467754352645692,
       "seeds_reaching_95pct": 0,
       "episodes_to_95pct_median": NaN,
-      "grad_var_ratio_init": 3383.9659702366457,
-      "grad_var_ratio_own_mid": 2290.1181516757415,
-      "grad_var_ratio_common_mid": 2803.3692045203506
+      "grad_var_ratio_init": 3810.3954618674243,
+      "grad_var_ratio_own_mid": 3906.699836022695,
+      "grad_var_ratio_common_mid": 3076.5469089428616
     }
   },
   "drift": {
     "plain": {
-      "final_gap_closed": 0.0,
-      "final_gap_closed_std": NaN,
-      "final_stochastic_gap_closed": 0.44810806095463357,
-      "final_stochastic_gap_closed_std": NaN,
+      "final_gap_closed": 0.18511126086471497,
+      "final_gap_closed_std": 0.41392136269419916,
+      "final_stochastic_gap_closed": 0.6811222940559186,
+      "final_stochastic_gap_closed_std": 0.07053796857242878,
       "seeds_reaching_95pct": 0,
       "episodes_to_95pct_median": NaN,
       "grad_var_ratio_init": 1.0,
@@ -58,37 +58,37 @@
       "grad_var_ratio_common_mid": 1.0
     },
     "baseline": {
-      "final_gap_closed": 0.0,
-      "final_gap_closed_std": NaN,
-      "final_stochastic_gap_closed": 0.5160900214233168,
-      "final_stochastic_gap_closed_std": NaN,
+      "final_gap_closed": 0.18700952738805757,
+      "final_gap_closed_std": 0.4181660156798054,
+      "final_stochastic_gap_closed": 0.7223931458357464,
+      "final_stochastic_gap_closed_std": 0.052063490697881895,
       "seeds_reaching_95pct": 0,
       "episodes_to_95pct_median": NaN,
-      "grad_var_ratio_init": 1.0075377249918673,
-      "grad_var_ratio_own_mid": 1.079959343077195,
-      "grad_var_ratio_common_mid": 1.028882457902527
+      "grad_var_ratio_init": 0.9908018738654176,
+      "grad_var_ratio_own_mid": 1.1486902671820916,
+      "grad_var_ratio_common_mid": 1.1061355851136647
     },
     "baseline+martingale_cv": {
-      "final_gap_closed": 0.9227904900808706,
-      "final_gap_closed_std": NaN,
-      "final_stochastic_gap_closed": 0.9624242064344521,
-      "final_stochastic_gap_closed_std": NaN,
-      "seeds_reaching_95pct": 0,
-      "episodes_to_95pct_median": NaN,
-      "grad_var_ratio_init": 149.96278600520043,
-      "grad_var_ratio_own_mid": 1241.518318567756,
-      "grad_var_ratio_common_mid": 115.23776250357778
+      "final_gap_closed": 0.9511847037792753,
+      "final_gap_closed_std": 0.029275304980146927,
+      "final_stochastic_gap_closed": 0.987310390714527,
+      "final_stochastic_gap_closed_std": 0.0009490001841051483,
+      "seeds_reaching_95pct": 5,
+      "episodes_to_95pct_median": 8320.0,
+      "grad_var_ratio_init": 132.2776304764543,
+      "grad_var_ratio_own_mid": 8489.64342817163,
+      "grad_var_ratio_common_mid": 883.7954841828946
     },
     "full_vr": {
-      "final_gap_closed": 0.9255934029092131,
-      "final_gap_closed_std": NaN,
-      "final_stochastic_gap_closed": 0.965134791290847,
-      "final_stochastic_gap_closed_std": NaN,
-      "seeds_reaching_95pct": 0,
-      "episodes_to_95pct_median": NaN,
-      "grad_var_ratio_init": 113.81312633390515,
-      "grad_var_ratio_own_mid": 1866.5247331394708,
-      "grad_var_ratio_common_mid": 158.44951427314737
+      "final_gap_closed": 0.9554324671184797,
+      "final_gap_closed_std": 0.036889979497628025,
+      "final_stochastic_gap_closed": 0.9873855336531516,
+      "final_stochastic_gap_closed_std": 0.0015426065266641918,
+      "seeds_reaching_95pct": 5,
+      "episodes_to_95pct_median": 8320.0,
+      "grad_var_ratio_init": 134.60261208094295,
+      "grad_var_ratio_own_mid": 7795.669099631962,
+      "grad_var_ratio_common_mid": 928.553873172455
     }
   }
 }
