@@ -1,7 +1,7 @@
 # Progress
 
-## Current state (2026-12-13)
-- **Phase 3 done** (tag `phase-3`). Next: Phase 4 (RL inventory advisor). The full-size E1 run (Phase 2) finished on 2026-12-13; `results/E1/` holds its tables.
+## Current state (2026-12-14)
+- **Phase 4 done** (tag `phase-4`). Next: Phase 5 (experiments E3, E5, E6, E7 and the E4 rerun). The full-size E1 run (Phase 2) finished on 2026-12-13; `results/E1/` holds its tables.
 
 ## Done
 ### Phase 0: setup and data
@@ -40,6 +40,17 @@
 - E4 (`experiments/e4_accuracy.py`, `results/E4/summary.md`): 6 tickers, 500 sessions, held-out 2025-06-17 to 2026-12-11, 1-day and rest-of-day from 10:00/12:00/14:00, 5 seeds, 2,048 draws per forecast.
 - Acceptance: the best model by CRPS has 80% coverage 0.810 (1d, ensemble), 0.773 (10:00, HAR-RV-IV), 0.796 (12:00, HAR-RV-IV), 0.814 (14:00, HAR-RV-IV), all within 75-85%; PIT KS distance 0.022 to 0.030. Every model beats GBM at 1 day by Diebold-Mariano (stat -2.9 to -4.1); GBM's PIT is clearly non-uniform (chi-square p 1e-11 at 1 day). Numerical error (seed std) of mean CRPS is below 0.06e-4 against differences between models of 0.1e-4 to 1.7e-4.
 
+### Phase 4: the RL inventory advisor
+- `rl/costs.py` (half-spread, linear impact `eta |u| / V`, fee; largest affordable buy), `rl/market.py` (intraday day model, simple returns so zero drift is an exact martingale; normal or Student-t innovations from the same normals), `rl/env.py` (vectorized MDP, gymnasium env, observation of 11 features), `rl/dp_solver.py` (exact DP: every integer inventory, budget and log-price grids, Gauss-Hermite expectations, numba), `rl/fqi.py` (fitted Q-iteration / LSMC on post-decision states, degree-4 polynomials, antithetic transition pairs), `rl/baselines.py` (hold, TWAP, Almgren-Chriss, myopic one-step MC), `rl/agents.py` (SB3 DQN on the 21-level grid, PPO on a continuous fraction), `rl/rollout_advisor.py` (CRN + scrambled Sobol + antithetic rollouts, HOLD unless the 90% lower bound of the gain over HOLD is above 0 and the gain above 1 USD).
+- Hard constraints are enforced by projection inside `env.step` for every policy: budget (sales do not refill it by default), per-decision cap, integer shares, no shorting; flat mode forces the close-out, with buys still capped by the budget.
+- `experiments/phase4_advisor.py` (`results/phase4/summary.md`): reference position 200 shares at 500 USD, budget 50,000 USD, 1.2% open-to-close volatility, 2 bp half-spread, 5-minute decisions; environments with zero drift and with a known +0.4% daily drift (buying pays and the budget binds); every policy evaluated on the same 2^14 paths; agents and FQI over 5 seeds.
+- Acceptance:
+  - zero-drift sanity: the DP policy never buys at any grid state or on any simulated path (test `test_zero_drift_never_buys`, and 0 USD spent in the experiment); the rollout advisor never recommends a buy there;
+  - budget cap: property test over 10^5 random episodes with random settings (`test_budget_cap_never_violated`, hypothesis), and 0 violations over every policy evaluation in the experiment;
+  - DP vs FQI: zero drift 94.8% of grid states agree strictly, 99.2% up to ties (0.01 USD); **drift: only 65.3% strictly, 70.9% up to ties, so the 90% target is missed there**, although the FQI policy reaches 99.99% of the DP value (546.90 vs 546.95 USD); the disagreements sit in the budget dimension, where a degree-4 polynomial cannot follow the kink of a binding budget;
+  - DQN and PPO vs DP, as the share of the gap between holding and DP closed (mean +/- std over 5 seeds): zero drift DQN 0.965 +/- 0.019, PPO 0.980 +/- 0.008; drift DQN 0.917 +/- 0.052 (97.5% of the DP value), PPO 1.018 +/- 0.001 (PPO trades any integer up to the cap, the DP only the 21 grid levels). **DQN misses 95% of the gap in the drift environment** (two of five seeds are well below), though it reaches 97.5% of the value.
+- Risk aversion presets (`results/phase4/gamma_check.json`): Medium gamma 1.689 gives an end-of-day P&L variance ratio of 0.503 against holding (target 0.5); High 0.021; Low 1.0 (on the reference position, costs outweigh the risk at Low and the policy holds).
+
 ## Decisions
 - Python 3.12 in `.venv`; exact versions pinned in `requirements.txt`.
 - Shared data folder `D:\Projects\Data` (`../Data`) is read-only for this repo; reused data is copied into `data/raw/existing/`. No credentials were found in it.
@@ -70,13 +81,22 @@
 - Phase 3: forecast draws use stratified uniforms (1-D randomized QMC), so the numerical error of location-scale forecasts is negligible next to the model differences; Heston draws use antithetic QE paths and show visible seed variation.
 - Phase 3: rest-of-day forecasts skip half-days and the first 20 sessions (no seasonality estimate yet).
 
+- Phase 4: risk aversion is relative, `lam = gamma / (q0 * S0 + B_max)` per dollar, because a fixed per-dollar lambda means very different behaviour for a 1,000 USD and a 1,000,000 USD position. PLAN.md's 1e-7 / 1e-6 / 1e-5 were placeholders; `config.yaml` now holds the calibrated `risk_gamma` presets (Low / High = Medium / 10 and x 10).
+- Phase 4: training and policy evaluation use the expected-P&L reward `q' S mu - cost - risk` instead of the realized `q' (S' - S) - cost - risk`. The difference is a martingale increment with mean 0 under every policy, so values and optimal policies are unchanged; it is a control variate on the reward (the reward noise drops by over 95%), and a first variance-reduction-for-RL result for E5/E6.
+- Phase 4: PPO's continuous action maps to shares with a dead zone (|a| < 0.1 is HOLD) and trains with low exploration noise (log std -2.5), learning rate 1e-4 and GAE lambda 1. With the defaults PPO did worse than holding (it dithered and sold everything): exploration costs swamped value differences of a few dollars.
+- Phase 4: the DP has no AR(1) signal state; the drift is a known per-interval path (0 without a validated signal). The signal module (PLAN.md 4.3) is optional and is left for Track B; the advisor's drift is 0 and its advice is risk management only.
+- Phase 4: DQN's action masking is an invalid-action penalty (0.05 in scaled reward units) plus the env-side projection, as PLAN.md specifies.
+- Phase 4: the rollout advisor is checked at 40 random states against the DP Q-values rather than over full episodes (each decision costs a full simulation per candidate). Zero drift: mean loss 0.0005 USD, same action as DP in 97% of states. Drift: mean loss 0.63 USD (FQI greedy 0.32 USD), because the 1 USD minimum gain makes it hold where small gains exist; that is the intended conservatism.
+- Phase 4: Almgren-Chriss and TWAP liquidate to 0 by the close (they are execution schedules); in hold mode that is far from optimal, which the tables show.
+
 ## Open questions
 - E4 at 10:00: HAR-RV-IV coverage is slightly low at every level (0.48 / 0.77 / 0.93 against 0.50 / 0.80 / 0.95) and its PIT chi-square rejects uniformity (p = 0.001), while the variance level is right (E[y^2] / E[sigma^2] = 1.01). The shape, not the scale, is off early in the session. Candidate fixes for the Phase 5 E4 run: seasonality from 5-minute rather than 1-minute returns, and a shape fitted per horizon on the calibration sessions.
 - Cross-entropy importance sampling on the Heston call has a variance ratio of 0.011 in the full E1 run (it is much worse than plain MC): the tilt fitted on all 64 Heston normals degenerates. It is unbiased, so it is reported as is; restricting the tilt to the price normals is a possible Phase 5 fix.
+- Phase 4: FQI misses the 90% agreement target in the drift environment (budget kink); DQN closes 92% of the gap there. Possible fixes: budget-aware features (`min(b / S, cap)`), more DQN steps, or Double DQN. Only worth it if E7 shows a real cost.
 - `make` is not installed on this Windows machine. Every Makefile target is a plain command; GNU make can be installed (`winget install ezwinports.make`) if the owner wants `make ...` to work.
 
 ## Next step
-- Phase 4: RL inventory advisor (environment with the hard `B_max` budget constraint, simulator from the Phase 3 forecasts, policies).
+- Phase 5: E3 (combinations), E5 (variance-reduced policy evaluation), E6 (variance-reduced policy-gradient training), E7 (advisor backtest on held-out real days with the Phase 3 forecasts), E4 rerun with the 10:00 fix, `results/SUMMARY.md`.
 - After TAQ finishes in the Volatility project: `python -m mclab.data.audit`.
 
 ## Push log

@@ -1,0 +1,30 @@
+{
+  "gamma": {
+    "low": 0.16891976805231543,
+    "medium": 1.6891976805231543,
+    "high": 16.891976805231543
+  },
+  "zero_drift": {
+    "dp_value": -14.46580279557449,
+    "hold_value": -16.219274848626036,
+    "fqi_agreement_strict": 0.9478876054323624,
+    "fqi_agreement_up_to_ties": 0.9917770650933482,
+    "dqn_gap_closed": 0.9648430462321906,
+    "ppo_gap_closed": 0.9801969244010564,
+    "dqn_ratio_to_dp": 1.0042615495851455,
+    "ppo_ratio_to_dp": 1.0024004294900135,
+    "budget_violations": 0
+  },
+  "drift": {
+    "dp_value": 546.9519995184296,
+    "hold_value": 384.529933260975,
+    "fqi_agreement_strict": 0.6532249490902517,
+    "fqi_agreement_up_to_ties": 0.7090581878731921,
+    "dqn_gap_closed": 0.916880016207833,
+    "ppo_gap_closed": 1.0178024758651327,
+    "dqn_ratio_to_dp": 0.9753168111156068,
+    "ppo_ratio_to_dp": 1.0052865972097353,
+    "budget_violations": 0
+  },
+  "zero_drift_dp_buys": 0
+}

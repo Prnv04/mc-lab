@@ -40,5 +40,10 @@ advisor:
   end_of_day_mode: hold
   recycle_sale_proceeds: false
   allow_short: false
-  risk_lambda: {low: 1.0e-7, medium: 1.0e-6, high: 1.0e-5}
+  # relative risk aversion: lam = gamma / (q0 * S0 + B_max) per dollar (results/phase4/gamma_check.json)
+  risk_gamma: {low: 0.1689, medium: 1.689, high: 16.89}
+  min_gain_usd: 1.0          # rollout advisor: smallest gain over HOLD worth a trade
+  ci_level: 0.90             # rollout advisor: lower confidence bound must be above 0
+  half_spread_default: 2.0e-4
+  impact_eta: 0.1
   fee_per_share: 0.0

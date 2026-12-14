@@ -14,7 +14,7 @@ Final project for ELEN E6885 (Reinforcement Learning), Columbia, Fall 2026.
 | 1 | MC engine and price models | done (tag `phase-1`) |
 | 2 | Variance-reduction library | done (tag `phase-2`) |
 | 3 | Calibration and forecast accuracy | done (tag `phase-3`) |
-| 4 | RL inventory advisor | not started |
+| 4 | RL inventory advisor | done (tag `phase-4`) |
 | 5 | Experiments | not started |
 | 6 | Backend API | not started |
 | 7a | Minimal UI | not started |

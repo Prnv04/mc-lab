@@ -1,0 +1,30 @@
+{
+  "REF": {
+    "S0": 500.0,
+    "sigma_day": 0.012,
+    "q0": 200,
+    "B_max": 50000.0,
+    "half_spread": 0.0002,
+    "eta": 0.1,
+    "daily_volume": 7800000.0,
+    "dt": 5
+  },
+  "ENVS": {
+    "zero_drift": 0.0,
+    "drift": 0.004
+  },
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "n_eval": 16384,
+  "steps": {
+    "dqn": 300000,
+    "ppo": 600000
+  },
+  "quick": false,
+  "tie_usd": 0.01
+}
