@@ -2,59 +2,59 @@
   "zero_drift": {
     "value_var_ratio": {
       "plain": 1.0,
-      "terminal_cv": 847.8947980716434,
-      "rqmc": 2483.582407707284,
-      "antithetic": 5493.288836500184,
-      "martingale_cv": 43116563.84643246,
-      "martingale_cv+rqmc+antithetic": 503052907760.7782
+      "terminal_cv": 482.3236575524923,
+      "rqmc": 1736.5256492500125,
+      "antithetic": 7840.10340271178,
+      "martingale_cv": 59632303.691312686,
+      "martingale_cv+rqmc+antithetic": 432195684824.0395
     },
     "difference_var_ratio": {
-      "dp-fqi/crn": 445.43678034179925,
-      "dp-fqi/crn+martingale_cv": 3457737522.7897167,
+      "dp-fqi/crn": 459.71158145613606,
+      "dp-fqi/crn+martingale_cv": 6207566299.157661,
       "dp-fqi/independent": 1.0,
-      "dp-fqi/independent+martingale_cv": 49934653.534294814,
-      "dp-hold/crn": 13.369850507735642,
-      "dp-hold/crn+martingale_cv": 98948412.52695368,
+      "dp-fqi/independent+martingale_cv": 58448378.016942,
+      "dp-hold/crn": 17.31750557268651,
+      "dp-hold/crn+martingale_cv": 183653569.49252874,
       "dp-hold/independent": 1.0,
-      "dp-hold/independent+martingale_cv": 34884553.256521136
+      "dp-hold/independent+martingale_cv": 38177195.7508973
     },
     "off_policy": {
       "on_policy": 1.0,
-      "on_policy+martingale_cv": 54115.19151499292,
-      "is": 0.038640393816995786,
-      "wis": 0.04287453539625117,
-      "is+martingale_cv": 2.2941347884060623,
-      "wis+martingale_cv": 371.5928054945375
+      "on_policy+martingale_cv": 13668.409082087963,
+      "is": 0.043617261281221384,
+      "wis": 0.01666323413866125,
+      "is+martingale_cv": 8.00511387240805,
+      "wis+martingale_cv": 134.5751649797529
     },
-    "off_policy_ess": 2.7731748550421926
+    "off_policy_ess": 2.816141520230802
   },
   "drift": {
     "value_var_ratio": {
       "plain": 1.0,
-      "rqmc": 2346.771133364752,
-      "terminal_cv": 3310.169237770131,
-      "antithetic": 5355.211391696277,
-      "martingale_cv": 220263.23695752324,
-      "martingale_cv+rqmc+antithetic": 3640852.1904336074
+      "rqmc": 1751.3699890432767,
+      "terminal_cv": 2654.971081246034,
+      "antithetic": 5306.733164996987,
+      "martingale_cv": 199109.71217795563,
+      "martingale_cv+rqmc+antithetic": 3364281.4467306747
     },
     "difference_var_ratio": {
-      "dp-fqi/crn": 134866.91067556053,
-      "dp-fqi/crn+martingale_cv": 5263826.738222782,
+      "dp-fqi/crn": 164151.96100457004,
+      "dp-fqi/crn+martingale_cv": 11098867.115173776,
       "dp-fqi/independent": 1.0,
-      "dp-fqi/independent+martingale_cv": 247787.17929444648,
-      "dp-hold/crn": 11.6144865069247,
-      "dp-hold/crn+martingale_cv": 378247.8872727498,
+      "dp-fqi/independent+martingale_cv": 216819.25337223374,
+      "dp-hold/crn": 14.202521450030238,
+      "dp-hold/crn+martingale_cv": 422817.01101498015,
       "dp-hold/independent": 1.0,
-      "dp-hold/independent+martingale_cv": 277753.43902600114
+      "dp-hold/independent+martingale_cv": 220638.50142369824
     },
     "off_policy": {
       "on_policy": 1.0,
-      "on_policy+martingale_cv": 642.3731982995023,
-      "is": 0.0029008253663733927,
-      "wis": 0.02130209347896855,
-      "is+martingale_cv": 0.0486301419385391,
-      "wis+martingale_cv": 7.954167079837607
+      "on_policy+martingale_cv": 190.97539421061097,
+      "is": 0.004309929172235688,
+      "wis": 0.02387345307142612,
+      "is+martingale_cv": 0.05980617930621529,
+      "wis+martingale_cv": 5.2739952002424975
     },
-    "off_policy_ess": 2.782983852632247
+    "off_policy_ess": 3.739915868398486
   }
 }

@@ -222,9 +222,11 @@ def summarize(vdf: pd.DataFrame, ddf: pd.DataFrame, odf: pd.DataFrame, quick: bo
         lines += [f"## {env}: value of the DP policy (reference {truth['dp']:.3f} USD from 2^16 episodes)", "",
                   "var_ratio: Var(plain) / Var(method) at equal episodes; gain: the same at equal time; "
                   "bias_z: (mean - reference) / standard error of the difference (the reference's own error "
-                  "included), averaged over seeds. With zero drift and the martingale control variate the only "
-                  "randomness left is how the policy reacts to the price, which is small, hence the very large "
-                  "ratios.", "",
+                  "included), averaged over seeds." + (
+                      " With zero drift and the martingale control variate the only randomness left is how the "
+                      "policy reacts to the price, which is small, hence the very large ratios." if env == "zero_drift"
+                      else " With drift the martingale control variate removes the price noise but not the "
+                      "randomness of how much the policy buys, so the ratios are smaller than with zero drift."), "",
                   tab.reset_index().to_markdown(index=False, floatfmt=".4g"), ""]
         acc[env] = {"value_var_ratio": tab["var_ratio"].to_dict()}
         d = ddf[ddf["env"] == env]
