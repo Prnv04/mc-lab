@@ -1,0 +1,17 @@
+{
+  "tickers": [
+    "SPY",
+    "AAPL",
+    "MSFT",
+    "NVDA",
+    "AMZN",
+    "JPM"
+  ],
+  "n_days": 60,
+  "position_usd": 50000.0,
+  "B_max": 25000.0,
+  "gamma": 1.6891976805231543,
+  "eta": 0.1,
+  "dt": 5,
+  "quick": false
+}

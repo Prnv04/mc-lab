@@ -150,3 +150,17 @@ def test_mlmc_variance_decays_across_levels() -> None:
     res = mlmc(HestonMLMC(), 0.02, 0)
     v = [lv["var"] for lv in res.levels[1:]]
     assert all(b < a for a, b in zip(v, v[1:], strict=False))
+
+
+def test_combinations_unbiased():
+    from mclab.vr import combos
+    from mclab.vr.problems import standard_problems
+    probs = {p.name: p for p in standard_problems()}
+    cases = [(combos.rqmc_cv, probs["asian_arith"], {}), (combos.rqmc_cv, probs["call_atm"], {}),
+             (combos.is_cv, probs["call_otm20"], {}), (combos.is_cv, probs["tail_10d"], {}),
+             (combos.conditional_qmc, probs["heston_call"], {}),
+             (combos.is_cv, probs["heston_call"], {"mask": combos.price_mask(probs["heston_call"])})]
+    for fn, p, kw in cases:
+        vals = np.array([np.mean(fn(p, 2**13, s, **kw)) for s in range(40)])
+        z = (vals.mean() - p.exact) / (vals.std(ddof=1) / np.sqrt(len(vals)))
+        assert abs(z) < 4, (fn.__name__, p.name, z)

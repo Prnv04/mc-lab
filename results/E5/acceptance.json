@@ -1,0 +1,60 @@
+{
+  "zero_drift": {
+    "value_var_ratio": {
+      "plain": 1.0,
+      "terminal_cv": 847.8947980716434,
+      "rqmc": 2483.582407707284,
+      "antithetic": 5493.288836500184,
+      "martingale_cv": 43116563.84643246,
+      "martingale_cv+rqmc+antithetic": 503052907760.7782
+    },
+    "difference_var_ratio": {
+      "dp-fqi/crn": 445.43678034179925,
+      "dp-fqi/crn+martingale_cv": 3457737522.7897167,
+      "dp-fqi/independent": 1.0,
+      "dp-fqi/independent+martingale_cv": 49934653.534294814,
+      "dp-hold/crn": 13.369850507735642,
+      "dp-hold/crn+martingale_cv": 98948412.52695368,
+      "dp-hold/independent": 1.0,
+      "dp-hold/independent+martingale_cv": 34884553.256521136
+    },
+    "off_policy": {
+      "on_policy": 1.0,
+      "on_policy+martingale_cv": 54115.19151499292,
+      "is": 0.038640393816995786,
+      "wis": 0.04287453539625117,
+      "is+martingale_cv": 2.2941347884060623,
+      "wis+martingale_cv": 371.5928054945375
+    },
+    "off_policy_ess": 2.7731748550421926
+  },
+  "drift": {
+    "value_var_ratio": {
+      "plain": 1.0,
+      "rqmc": 2346.771133364752,
+      "terminal_cv": 3310.169237770131,
+      "antithetic": 5355.211391696277,
+      "martingale_cv": 220263.23695752324,
+      "martingale_cv+rqmc+antithetic": 3640852.1904336074
+    },
+    "difference_var_ratio": {
+      "dp-fqi/crn": 134866.91067556053,
+      "dp-fqi/crn+martingale_cv": 5263826.738222782,
+      "dp-fqi/independent": 1.0,
+      "dp-fqi/independent+martingale_cv": 247787.17929444648,
+      "dp-hold/crn": 11.6144865069247,
+      "dp-hold/crn+martingale_cv": 378247.8872727498,
+      "dp-hold/independent": 1.0,
+      "dp-hold/independent+martingale_cv": 277753.43902600114
+    },
+    "off_policy": {
+      "on_policy": 1.0,
+      "on_policy+martingale_cv": 642.3731982995023,
+      "is": 0.0029008253663733927,
+      "wis": 0.02130209347896855,
+      "is+martingale_cv": 0.0486301419385391,
+      "wis+martingale_cv": 7.954167079837607
+    },
+    "off_policy_ess": 2.782983852632247
+  }
+}

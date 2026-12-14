@@ -26,10 +26,10 @@ from mclab.mc import rng
 from mclab.mc.paths import heston_paths
 
 
-def heston_conditional(problem: Any, n_paths: int, seed: int) -> np.ndarray:
-    """Conditional Black-Scholes prices given simulated variance paths (units)."""
+def heston_conditional(problem: Any, n_paths: int, seed: int, Zv: np.ndarray | None = None) -> np.ndarray:
+    """Conditional Black-Scholes prices given simulated variance paths (units); ``Zv`` overrides the variance shocks."""
     m, p, T = problem.m, problem.p, problem.T
-    Zv = rng.pseudo_normals(n_paths, m, seed)
+    Zv = rng.pseudo_normals(n_paths, m, seed) if Zv is None else Zv
     Z = np.concatenate([Zv, np.zeros_like(Zv)], axis=1)  # price normals unused
     _, V = heston_paths(problem.S0, problem.r, p, Z, problem.times, return_variance=True)
     dt = T / m

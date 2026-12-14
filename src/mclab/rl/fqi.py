@@ -43,11 +43,19 @@ class FQISolution:
     degree: int
     q_scale: float
     r2: np.ndarray
+    budget_hinges: tuple[float, ...] = ()
 
     def _features(self, q: np.ndarray, b: np.ndarray, x: np.ndarray) -> np.ndarray:
         sp = self.spec
         bn = b / sp.B_max if sp.B_max > 0 else np.zeros_like(b)
-        return poly_features(np.stack([q / self.q_scale, bn, x / self.day.sigma_day], axis=1), self.degree)
+        qn, xn = q / self.q_scale, x / self.day.sigma_day
+        F = poly_features(np.stack([qn, bn, xn], axis=1), self.degree)
+        if not self.budget_hinges:
+            return F
+        # piecewise-linear terms in the budget follow the kink where the budget runs out
+        H = [np.maximum(bn - k, 0.0) for k in self.budget_hinges]
+        extra = [h * m for h in H for m in (np.ones_like(qn), qn, xn, qn * qn)]
+        return np.concatenate([F, np.stack(extra, axis=1)], axis=1)
 
     def continuation(self, t: int, q: np.ndarray, b: np.ndarray, x: np.ndarray) -> np.ndarray:
         if t >= self.day.n:
@@ -94,7 +102,7 @@ def _terminal(spec: Spec, day: Day, q: np.ndarray, b: np.ndarray, S: np.ndarray)
 
 
 def solve(spec: Spec, day: Day, n_samples: int = 20000, degree: int = 3, x_span: float = 4.0,
-          seed: int = 0) -> FQISolution:
+          seed: int = 0, budget_hinges: tuple[float, ...] = ()) -> FQISolution:
     """Backward fitted Q-iteration with antithetic transition pairs."""
     rng = generator(seed)
     sd = day.sigma_day
@@ -103,8 +111,9 @@ def solve(spec: Spec, day: Day, n_samples: int = 20000, degree: int = 3, x_span:
     q_lo = -q_hi if spec.allow_short else 0
     actions = action_grid(spec)
     q_scale = spec.q0 + spec.B_max / day.S0 + 1.0
-    n_feat = poly_features(np.zeros((1, 3)), degree).shape[1]
-    sol = FQISolution(spec, day, actions, np.zeros((day.n, n_feat)), degree, q_scale, np.zeros(day.n))
+    n_feat = poly_features(np.zeros((1, 3)), degree).shape[1] + 4 * len(budget_hinges)
+    sol = FQISolution(spec, day, actions, np.zeros((day.n, n_feat)), degree, q_scale, np.zeros(day.n),
+                      tuple(budget_hinges))
     for t in range(day.n - 1, -1, -1):
         q = rng.integers(q_lo, q_hi + 1, n_samples)
         b = rng.uniform(0, spec.B_max, n_samples) if spec.B_max > 0 else np.zeros(n_samples)

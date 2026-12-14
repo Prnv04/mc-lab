@@ -50,8 +50,15 @@ def ghs_theta(problem: Any) -> np.ndarray:
     return res.x if np.isfinite(res.fun) else start
 
 
-def ce_theta(problem: Any, n_pilot: int, seed: int, rho: float = 0.1, iters: int = 6) -> np.ndarray:
-    """Adaptive cross-entropy mean shift (multilevel for rare events)."""
+def ce_theta(problem: Any, n_pilot: int, seed: int, rho: float = 0.1, iters: int = 6,
+             mask: np.ndarray | None = None) -> np.ndarray:
+    """Adaptive cross-entropy mean shift (multilevel for rare events).
+
+    ``mask`` (boolean, one entry per dimension) restricts the shift to some
+    coordinates; the others stay at 0. Without it, a shift fitted on many
+    weakly relevant coordinates (the 32 variance shocks of the Heston call) is
+    mostly noise and inflates the likelihood-ratio variance.
+    """
     d = problem.dims
     theta = np.zeros(d)
     score = getattr(problem, "score", None)
@@ -72,11 +79,13 @@ def ce_theta(problem: Any, n_pilot: int, seed: int, rho: float = 0.1, iters: int
         if w.sum() <= 0:
             continue
         theta = (w[:, None] * X).sum(axis=0) / w.sum()
+        if mask is not None:
+            theta = np.where(mask, theta, 0.0)
     return theta
 
 
 def importance(problem: Any, n_paths: int, seed: int, how: Literal["ghs", "ce"] = "ce",
-               pilot_frac: float = 0.1, theta: np.ndarray | None = None) -> np.ndarray:
+               pilot_frac: float = 0.1, theta: np.ndarray | None = None, mask: np.ndarray | None = None) -> np.ndarray:
     """IS-weighted payoffs (units)."""
     s_pilot, s_main = split_seeds(seed, 2)
     n_pilot = 0
@@ -85,6 +94,6 @@ def importance(problem: Any, n_paths: int, seed: int, how: Literal["ghs", "ce"] 
             theta = ghs_theta(problem)
         else:
             n_pilot = min(max(int(n_paths * pilot_frac), 1200), n_paths // 2)
-            theta = ce_theta(problem, n_pilot, s_pilot)
+            theta = ce_theta(problem, n_pilot, s_pilot, mask=mask)
     Z = rng.pseudo_normals(n_paths - n_pilot, problem.dims, s_main)
     return problem.value(Z + theta) * likelihood_ratio(Z, theta)
