@@ -1,0 +1,9 @@
+env,variant,gvar_common_mid
+zero_drift,plain,1357.324951171875
+zero_drift,baseline,1367.2930908203125
+zero_drift,baseline+martingale_cv,0.3173829913139343
+zero_drift,full_vr,0.48417630791664124
+drift,plain,34.7847785949707
+drift,baseline,33.808311462402344
+drift,baseline+martingale_cv,0.3018522560596466
+drift,full_vr,0.21953225135803223

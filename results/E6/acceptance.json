@@ -1,0 +1,94 @@
+{
+  "zero_drift": {
+    "plain": {
+      "final_gap_closed": 0.0,
+      "final_gap_closed_std": NaN,
+      "final_stochastic_gap_closed": -19.833671050336402,
+      "final_stochastic_gap_closed_std": NaN,
+      "seeds_reaching_95pct": 0,
+      "episodes_to_95pct_median": NaN,
+      "grad_var_ratio_init": 1.0,
+      "grad_var_ratio_own_mid": 1.0,
+      "grad_var_ratio_common_mid": 1.0
+    },
+    "baseline": {
+      "final_gap_closed": 0.0,
+      "final_gap_closed_std": NaN,
+      "final_stochastic_gap_closed": -19.68979994852924,
+      "final_stochastic_gap_closed_std": NaN,
+      "seeds_reaching_95pct": 0,
+      "episodes_to_95pct_median": NaN,
+      "grad_var_ratio_init": 1.0079730465568906,
+      "grad_var_ratio_own_mid": 0.9973170654720105,
+      "grad_var_ratio_common_mid": 0.9927095809118314
+    },
+    "baseline+martingale_cv": {
+      "final_gap_closed": -14.874352215068436,
+      "final_gap_closed_std": NaN,
+      "final_stochastic_gap_closed": -15.860947692674118,
+      "final_stochastic_gap_closed_std": NaN,
+      "seeds_reaching_95pct": 0,
+      "episodes_to_95pct_median": NaN,
+      "grad_var_ratio_init": 3470.5106131096422,
+      "grad_var_ratio_own_mid": 2451.7137989338707,
+      "grad_var_ratio_common_mid": 4276.615282856474
+    },
+    "full_vr": {
+      "final_gap_closed": -14.874352215068436,
+      "final_gap_closed_std": NaN,
+      "final_stochastic_gap_closed": -15.96578376255382,
+      "final_stochastic_gap_closed_std": NaN,
+      "seeds_reaching_95pct": 0,
+      "episodes_to_95pct_median": NaN,
+      "grad_var_ratio_init": 3383.9659702366457,
+      "grad_var_ratio_own_mid": 2290.1181516757415,
+      "grad_var_ratio_common_mid": 2803.3692045203506
+    }
+  },
+  "drift": {
+    "plain": {
+      "final_gap_closed": 0.0,
+      "final_gap_closed_std": NaN,
+      "final_stochastic_gap_closed": 0.44810806095463357,
+      "final_stochastic_gap_closed_std": NaN,
+      "seeds_reaching_95pct": 0,
+      "episodes_to_95pct_median": NaN,
+      "grad_var_ratio_init": 1.0,
+      "grad_var_ratio_own_mid": 1.0,
+      "grad_var_ratio_common_mid": 1.0
+    },
+    "baseline": {
+      "final_gap_closed": 0.0,
+      "final_gap_closed_std": NaN,
+      "final_stochastic_gap_closed": 0.5160900214233168,
+      "final_stochastic_gap_closed_std": NaN,
+      "seeds_reaching_95pct": 0,
+      "episodes_to_95pct_median": NaN,
+      "grad_var_ratio_init": 1.0075377249918673,
+      "grad_var_ratio_own_mid": 1.079959343077195,
+      "grad_var_ratio_common_mid": 1.028882457902527
+    },
+    "baseline+martingale_cv": {
+      "final_gap_closed": 0.9227904900808706,
+      "final_gap_closed_std": NaN,
+      "final_stochastic_gap_closed": 0.9624242064344521,
+      "final_stochastic_gap_closed_std": NaN,
+      "seeds_reaching_95pct": 0,
+      "episodes_to_95pct_median": NaN,
+      "grad_var_ratio_init": 149.96278600520043,
+      "grad_var_ratio_own_mid": 1241.518318567756,
+      "grad_var_ratio_common_mid": 115.23776250357778
+    },
+    "full_vr": {
+      "final_gap_closed": 0.9255934029092131,
+      "final_gap_closed_std": NaN,
+      "final_stochastic_gap_closed": 0.965134791290847,
+      "final_stochastic_gap_closed_std": NaN,
+      "seeds_reaching_95pct": 0,
+      "episodes_to_95pct_median": NaN,
+      "grad_var_ratio_init": 113.81312633390515,
+      "grad_var_ratio_own_mid": 1866.5247331394708,
+      "grad_var_ratio_common_mid": 158.44951427314737
+    }
+  }
+}
