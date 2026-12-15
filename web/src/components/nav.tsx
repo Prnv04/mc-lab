@@ -44,9 +44,9 @@ export function Nav() {
               API not reachable: start it with <code className="num">python -m mclab.api</code>
             </span>
           ) : status?.replay ? (
-            <ReplayControls />
+            replayControls()
           ) : status ? (
-            <LiveBadge />
+            liveBadge()
           ) : null}
         </div>
       </div>
@@ -58,7 +58,9 @@ export function Nav() {
       )}
     </header>
   );
-  function LiveBadge() {
+  // Plain render helpers, not components: a component declared inside Nav would be a new type on every
+  // render, so React would remount it each tick (losing keyboard focus on the replay buttons).
+  function liveBadge() {
     const open = status?.nyse?.open;
     const next = status?.nyse?.next_open ? new Date(status.nyse.next_open) : null;
     const mins = next ? Math.max(0, Math.round((next.getTime() - Date.now()) / 60000)) : null;
@@ -71,7 +73,7 @@ export function Nav() {
       </span>
     );
   }
-  function ReplayControls() {
+  function replayControls() {
     return <ReplayBar onChange={refreshStatus} paused={!!status?.replay?.paused} speed={status?.replay?.speed ?? 1} />;
   }
 }

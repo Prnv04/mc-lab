@@ -348,6 +348,11 @@ def lab_race(problem_name: str, methods: list[str], n_paths: int = 4096, n_rep: 
     vals: dict[str, list[float]] = {m: [] for m in methods}
     secs: dict[str, float] = dict.fromkeys(methods, 0.0)
     exact = float(prob.exact) if hasattr(prob, "exact") else None
+    # One small untimed run per method first, so JIT compilation and first-call setup are not charged to
+    # whichever method happens to run first (that inflated every time-adjusted gain against plain MC).
+    for m in methods:
+        fn, opts, _ = METHODS[m]
+        run(fn, prob, 256, seed + 10_000, **opts)
     for r, s in enumerate(split_seeds(seed, n_rep)):
         rows = []
         for m in methods:

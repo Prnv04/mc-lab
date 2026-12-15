@@ -30,7 +30,7 @@ export default function StockPage() {
   const { ticker: raw } = useParams<{ ticker: string }>();
   const ticker = (raw ?? "SPY").toUpperCase();
   const router = useRouter();
-  const { setGlow, subscribe, onMessage } = useMarket();
+  const { apiDown, setGlow, subscribe, onMessage } = useMarket();
   const [universe, setUniverse] = useState<string[]>([]);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [bars, setBars] = useState<Bar[]>([]);
@@ -53,9 +53,11 @@ export default function StockPage() {
     }).catch(() => undefined);
   }, [ticker, setGlow]);
 
+  // Refetch when the API comes back (the page may load while the API is still starting).
   useEffect(() => {
+    if (apiDown) return;
     get<{ with_intraday_data: string[] }>("/universe").then((u) => setUniverse(u.with_intraday_data)).catch(() => undefined);
-  }, []);
+  }, [apiDown]);
 
   useEffect(() => {
     refresh();

@@ -24,6 +24,7 @@ venv/
 node_modules/
 .next/
 web/.env*
+!web/.env.example
 
 # OS / editors
 .DS_Store
@@ -35,3 +36,7 @@ web/.env*
 build/
 dist/
 results/phase4_smoke/
+web/.node/
+.claude/launch.json
+web/AGENTS.md
+web/tsconfig.tsbuildinfo

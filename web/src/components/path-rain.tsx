@@ -31,6 +31,9 @@ export function PathRain({ S0, stepVar, n = 300, height = 320, seed = 7, collaps
   runKey?: number;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  // Callers often pass a fresh array on each render (live ticks re-render the page); key the effect on the values
+  // so the animation does not restart from frame 0 every tick.
+  const varKey = stepVar.map((v) => v.toPrecision(6)).join(",");
 
   useEffect(() => {
     const cv = ref.current;
@@ -69,9 +72,12 @@ export function PathRain({ S0, stepVar, n = 300, height = 320, seed = 7, collaps
     };
     const bands = [0.05, 0.25, 0.5, 0.75, 0.95].map((lv) => Array.from({ length: steps + 1 }, (_, t) => q(t, lv)));
 
+    // Time-based (about 60 frames per second of wall time), so throttled tabs still finish on time.
+    const start = performance.now();
     let frame = 0;
     const drawFrames = reduce ? 1 : 90;
     const collapseFrames = reduce ? 1 : 50;
+    const total = drawFrames + (collapse ? collapseFrames : 0);
     let raf = 0;
 
     const draw = () => {
@@ -117,12 +123,14 @@ export function PathRain({ S0, stepVar, n = 300, height = 320, seed = 7, collaps
       ctx.beginPath();
       ctx.arc(x(0), y(S0), 3.5, 0, 2 * Math.PI);
       ctx.fill();
-      frame++;
-      if (frame < drawFrames + (collapse ? collapseFrames : 0)) raf = requestAnimationFrame(draw);
+      if (frame >= total - 1) return; // the last frame (full fan) has been drawn
+      frame = reduce ? frame + 1 : Math.min(total - 1, Math.floor((performance.now() - start) / (1000 / 60)));
+      raf = requestAnimationFrame(draw);
     };
     draw();
     return () => cancelAnimationFrame(raf);
-  }, [S0, stepVar, n, height, seed, collapse, runKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [S0, varKey, n, height, seed, collapse, runKey]);
 
   return <canvas ref={ref} role="img" aria-label={label} style={{ width: "100%", height }} />;
 }

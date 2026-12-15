@@ -1,7 +1,7 @@
 # Progress
 
-## Current state (2026-12-14)
-- **Phase 6 done** (tag `phase-6`): FastAPI backend with replay and live modes, workers, websocket stream and the SQLite paper-trading log. Next: Phase 7a (minimal UI) after the owner's go-ahead.
+## Current state (2026-12-15)
+- **Phase 7a done** (tag `phase-7a`): minimal Next.js UI (Home, Stock, VR Lab, Advisor in Replay Mode) on the Phase 6 API. Track A (Phases 0-6 + 7a) is complete; the course report is in `paper/` and the repo is public. Next: Track B (Phase 7b onward) after the owner's go-ahead.
 
 ## Done
 ### Phase 0: setup and data
@@ -72,7 +72,14 @@
 - Tests (`tests/test_api.py`, 11): routes, forecast quantile order and horizons, numerical error shrinks with draws while model spread does not, advisor flow and validation, **budget cap holds even with a faulty rollout that asks for unlimited buys**, outcomes logged, lab stream, websocket subscribe, replay clock, and no broker trading or order endpoint anywhere in `src/`.
 - End to end (server with workers, replay of 2026-12-11 at 60x, websocket client): 41 ticks, 9 forecasts and 8 recommendations in 40 s; AAPL 200 shares, High risk: SELL 50 three times, then HOLD.
 
+### Phase 7a: minimal UI (Track A)
+- `web/` (Next.js 16, React 19, TypeScript, Tailwind v4, Framer Motion, ECharts, lightweight-charts v5). Pages: Home (path-rain hero from the SPY forecast fan), Stock `/stock/[ticker]` (live/replay price, fan chart for today / 1D / 1W / 1M, model picker, P(up), 90% range, VaR/ES, forecast volatility, 1,000 animated paths, histogram, 5% and 95% bound error split into simulation error and model uncertainty), VR Lab (equal-cost race streamed from `/lab/run`, running estimate with 95% band, spread, efficiency table, method cards with when-it-fails notes), Advisor (session form, BUY/SELL/HOLD card, gain vs holding with its 90% interval, budget gauge, suggestions marked on the price chart, history table). One websocket per tab (`market-context.tsx`), reconnecting; replay controls in the header.
+- API: `GET /bars/{ticker}` (today's released 1-minute bars) and CORS for ports 3000 and 3100.
+- Checked in the browser against the replay API (2026-12-11): all four pages load with no console errors; VR race on the Asian call (control variate 263x time-adjusted gain, in line with E1's 334 +/- 114); advisor SPY 100 shares Medium gives HOLD, AAPL 500 shares High gives SELL 125 x3, SELL 88, then HOLD at 37 shares; budget untouched.
+- Fixed during the check: the path-rain animation restarted on every live tick (keyed on values now) and was frame-counted (time-based now, so throttled tabs finish); the VR race charged JIT/first-call time to plain MC, inflating every gain (one untimed warm-up run per method now); the ticker list stayed at SPY if the page loaded before the API (refetched when the API comes back); replay buttons remounted every tick and lost keyboard focus (render helpers instead of nested components); sub-cent advice intervals now read "simulation error < $0.01" instead of "[18.76, 18.76]".
+
 ## Decisions
+- Phase 7a: Node.js is a portable copy (v26.15.0, SHA-256 checked against nodejs.org) in `web/.node/`, because the system installer needs an admin prompt.
 - Python 3.12 in `.venv`; exact versions pinned in `requirements.txt`.
 - Shared data folder `D:\Projects\Data` (`../Data`) is read-only for this repo; reused data is copied into `data/raw/existing/`. No credentials were found in it.
 - Daily bars keep Yahoo `auto_adjust=True`; when a new dividend re-scales the adjusted history (NVDA on this run), the symbol is refetched in full.
@@ -125,7 +132,7 @@
 - `make` is not installed on this Windows machine. Every Makefile target is a plain command; GNU make can be installed (`winget install ezwinports.make`) if the owner wants `make ...` to work.
 
 ## Next step
-- Phase 7a (minimal UI: Home, Stock, VR Lab, Advisor in Replay Mode) after the owner's go-ahead. Track A is due Dec 16, 2026.
+- Track B, Phase 7b (full UI: Accuracy page, Learn page, motion polish, mobile layout) after the owner's go-ahead.
 - Repo made public on 2026-12-15 at the owner's request (history checked: no keys, no data files, nothing over 5 MB).
 - After TAQ finishes in the Volatility project: `python -m mclab.data.audit`.
 

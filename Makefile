@@ -45,5 +45,12 @@ api-live:
 replay:
 	MCLAB_REPLAY=$(DATE) MCLAB_REPLAY_SPEED=$(or $(SPEED),10) $(PY) -m mclab.api
 
+NODE ?= web/.node/node-v26.15.0-win-x64
+web:
+	cd web && PATH="$(CURDIR)/$(NODE):$$PATH" npx next dev -p 3000
+
+web-build:
+	cd web && PATH="$(CURDIR)/$(NODE):$$PATH" npx tsc --noEmit && PATH="$(CURDIR)/$(NODE):$$PATH" npx next build
+
 push:
 	bash scripts/git_step.sh "$(MSG)"

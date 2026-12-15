@@ -20,8 +20,16 @@ type Form = {
 
 const DEFAULT: Form = { ticker: "SPY", shares: 100, budget_usd: 10000, interval_min: 5, eod_mode: "hold", flat_target: "zero", risk: "medium" };
 
+/** 90% interval text; when it is narrower than a cent (common with zero drift, where the martingale control
+ * variate leaves almost no simulation noise) say so instead of printing two identical numbers. */
+function ciText(lo: number | undefined, hi: number | undefined, short = false): string {
+  if (lo == null || hi == null) return short ? "" : "90% CI n/a";
+  if (hi - lo < 0.01) return short ? "(+/- <0.01)" : "90% CI: simulation error < $0.01";
+  return `${short ? "" : "90% CI "}[${signed(lo, 2)}, ${signed(hi, 2)}]`;
+}
+
 export default function AdvisorPage() {
-  const { status, subscribe, onMessage, setGlow } = useMarket();
+  const { status, apiDown, subscribe, onMessage, setGlow } = useMarket();
   const [universe, setUniverse] = useState<string[]>(["SPY"]);
   const [form, setForm] = useState<Form>(DEFAULT);
   const [sessions, setSessions] = useState<AdvisorSummary[]>([]);
@@ -29,9 +37,11 @@ export default function AdvisorPage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
+  // Refetch when the API comes back (the page may load while the API is still starting).
   useEffect(() => {
+    if (apiDown) return;
     get<{ with_intraday_data: string[] }>("/universe").then((u) => setUniverse(u.with_intraday_data)).catch(() => undefined);
-  }, []);
+  }, [apiDown]);
 
   const addRec = useCallback((r: Recommendation) => {
     setRecs((old) => {
@@ -189,6 +199,7 @@ function HoldingCard({ summary, recs, setGlow }: { summary: AdvisorSummary; recs
   const timeline = useMemo<EChartsOption | null>(() => {
     if (!bars.length) return null;
     const marks = recs.filter((r) => r.label === "BUY" || r.label === "SELL").map((r) => ({
+      name: r.label,
       coord: [clock(r.minute), r.price],
       value: `${r.label} ${r.shares}`,
       itemStyle: { color: r.label === "BUY" ? "#16a34a" : "#dc2626" },
@@ -232,7 +243,7 @@ function HoldingCard({ summary, recs, setGlow }: { summary: AdvisorSummary; recs
                   <div className="text-xs text-muted">Expected change in end-of-day P&L vs holding</div>
                   <div className="num text-lg">
                     {signed(rec.gain, 2, " USD")}{" "}
-                    <span className="text-sm text-muted">90% CI [{signed(rec.gain_lo ?? 0, 2)}, {signed(rec.gain_hi ?? 0, 2)}]</span>
+                    <span className="text-sm text-muted">{ciText(rec.gain_lo, rec.gain_hi)}</span>
                   </div>
                   <div className="text-xs text-muted">The interval is simulation error only; model error (volatility, costs) is not included.</div>
                 </div>
@@ -279,7 +290,7 @@ function HoldingCard({ summary, recs, setGlow }: { summary: AdvisorSummary; recs
                     <td className="py-1">{clock(r.minute)}</td>
                     <td className={r.label === "BUY" ? "text-up-soft" : r.label === "SELL" ? "text-down-soft" : "text-muted"}>{r.label}{r.shares ? ` ${r.shares}` : ""}</td>
                     <td>{usd(r.price)}</td>
-                    <td>{r.gain != null ? `${signed(r.gain, 2)} [${signed(r.gain_lo ?? 0, 2)}, ${signed(r.gain_hi ?? 0, 2)}]` : "-"}</td>
+                    <td>{r.gain != null ? `${signed(r.gain, 2)} ${ciText(r.gain_lo, r.gain_hi, true)}` : "-"}</td>
                     <td>{usd(r.budget_left_after ?? r.budget_left, 0)}</td>
                   </tr>
                 ))}

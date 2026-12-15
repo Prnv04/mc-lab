@@ -17,7 +17,7 @@ Final project for ELEN E6885 (Reinforcement Learning), Columbia, Fall 2026.
 | 4 | RL inventory advisor | done (tag `phase-4`) |
 | 5 | Experiments | done (tag `phase-5`) |
 | 6 | Backend API | done (tag `phase-6`) |
-| 7a | Minimal UI | not started |
+| 7a | Minimal UI | done (tag `phase-7a`) |
 
 ## Setup
 
@@ -31,6 +31,12 @@ make test
 ```
 
 The plan is in `PLAN.md`; progress notes are in `PROGRESS.md`.
+
+## Web UI (Phase 7a)
+
+Next.js (App Router, TypeScript, Tailwind v4) in `web/`, talking to the API above. Pages: Home (path-rain hero), Stock (fan chart, P(up), range, VaR/ES, simulated paths, histogram; simulation error and model uncertainty shown separately), VR Lab (equal-cost race of the variance-reduction methods, streamed), Advisor (BUY/SELL/HOLD with the gain over holding and its 90% interval, budget gauge, suggestions on the price chart). The app only advises; it never places orders.
+
+Run the API first (`python -m mclab.api`), then in `web/`: `npm install` and `npm run dev` (http://localhost:3000). The API URL comes from `NEXT_PUBLIC_API` (see `web/.env.example`). Node.js 20+ is needed; on this machine a portable Node is unpacked in `web/.node/` (git-ignored), used by `make web` and `make web-build`.
 
 ## API (Phase 6)
 
