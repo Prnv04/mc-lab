@@ -126,7 +126,7 @@
 
 ## Next step
 - Phase 7a (minimal UI: Home, Stock, VR Lab, Advisor in Replay Mode) after the owner's go-ahead. Track A is due Dec 16, 2026.
-- Ask the owner before making the repo public.
+- Repo made public on 2026-12-15 at the owner's request (history checked: no keys, no data files, nothing over 5 MB).
 - After TAQ finishes in the Volatility project: `python -m mclab.data.audit`.
 
 ## Push log
