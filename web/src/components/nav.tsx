@@ -1,0 +1,112 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useState } from "react";
+import { clock, post } from "@/lib/api";
+import { useMarket } from "./market-context";
+
+const LINKS = [
+  { href: "/", label: "Home" },
+  { href: "/stock/SPY", label: "Stock" },
+  { href: "/lab", label: "VR Lab" },
+  { href: "/advisor", label: "Advisor" },
+];
+
+export function Nav() {
+  const path = usePathname();
+  const { status, apiDown, refreshStatus } = useMarket();
+  return (
+    <header className="sticky top-0 z-30 border-b border-border bg-bg/80 backdrop-blur">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 md:px-6">
+        <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight">
+          <span aria-hidden="true" className="inline-block h-2.5 w-2.5 rounded-full bg-accent shadow-[0_0_12px_#38bdf8]" />
+          MonteCarlo Lab
+        </Link>
+        <nav aria-label="Main" className="flex gap-1 text-sm">
+          {LINKS.map((l) => {
+            const active = l.href === "/" ? path === "/" : path.startsWith(l.href.split("/").slice(0, 2).join("/"));
+            return (
+              <Link
+                key={l.href}
+                href={l.href}
+                aria-current={active ? "page" : undefined}
+                className={`rounded-md px-3 py-1.5 transition-colors ${active ? "bg-surface-2 text-text" : "text-muted hover:text-text"}`}
+              >
+                {l.label}
+              </Link>
+            );
+          })}
+        </nav>
+        <div className="ml-auto text-xs">
+          {apiDown ? (
+            <span className="rounded-md border border-down/50 bg-down/10 px-2 py-1 text-down-soft">
+              API not reachable: start it with <code className="num">python -m mclab.api</code>
+            </span>
+          ) : status?.replay ? (
+            <ReplayControls />
+          ) : status ? (
+            <LiveBadge />
+          ) : null}
+        </div>
+      </div>
+      {status?.replay && !apiDown && (
+        <div className="border-t border-gold/30 bg-gold/10 py-1 text-center text-xs font-medium tracking-wide text-gold">
+          {status.replay.label} - replayed 1-minute bars, {clock(status.minute)} New York ({status.replay.speed}x
+          {status.replay.paused ? ", paused" : ""})
+        </div>
+      )}
+    </header>
+  );
+  function LiveBadge() {
+    const open = status?.nyse?.open;
+    const next = status?.nyse?.next_open ? new Date(status.nyse.next_open) : null;
+    const mins = next ? Math.max(0, Math.round((next.getTime() - Date.now()) / 60000)) : null;
+    return open ? (
+      <span className="num rounded-md bg-up/15 px-2 py-1 text-up-soft">LIVE - IEX real time - {clock(status!.minute)}</span>
+    ) : (
+      <span className="rounded-md bg-surface-2 px-2 py-1 text-muted">
+        Market closed, showing the last session.
+        {mins != null && ` Next open in ${Math.floor(mins / 60)}h ${mins % 60}m`}
+      </span>
+    );
+  }
+  function ReplayControls() {
+    return <ReplayBar onChange={refreshStatus} paused={!!status?.replay?.paused} speed={status?.replay?.speed ?? 1} />;
+  }
+}
+
+function ReplayBar({ onChange, paused, speed }: { onChange: () => void; paused: boolean; speed: number }) {
+  const [busy, setBusy] = useState(false);
+  const act = (body: object) => {
+    setBusy(true);
+    post("/replay", body)
+      .then(onChange)
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div className="flex items-center gap-1" role="group" aria-label="Replay controls">
+      <button
+        className="rounded-md bg-surface-2 px-2 py-1 hover:bg-border disabled:opacity-50"
+        disabled={busy}
+        onClick={() => act({ action: paused ? "resume" : "pause" })}
+      >
+        {paused ? "Play" : "Pause"}
+      </button>
+      {[1, 10, 30, 60].map((s) => (
+        <button
+          key={s}
+          aria-pressed={speed === s}
+          className={`num rounded-md px-2 py-1 ${speed === s ? "bg-gold/20 text-gold" : "bg-surface-2 hover:bg-border"}`}
+          disabled={busy}
+          onClick={() => act({ speed: s })}
+        >
+          {s}x
+        </button>
+      ))}
+      <button className="rounded-md bg-surface-2 px-2 py-1 hover:bg-border" disabled={busy} onClick={() => act({ minute: 0 })}>
+        Restart
+      </button>
+    </div>
+  );
+}

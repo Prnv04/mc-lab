@@ -53,6 +53,8 @@ def test_basic_routes(client):
     assert "SPY" in u["dev"] and "SPY" in u["with_intraday_data"]
     q = client.get("/quote/SPY").json()
     assert q["price"] > 0 and q["mode"] == "replay"
+    b = client.get("/bars/SPY").json()["bars"]
+    assert len(b) == 60 and b[-1]["close"] == pytest.approx(q["price"])
     assert client.get("/quote/NOPE").status_code == 404
     st = client.get("/status").json()
     assert st["replay"]["label"].startswith("REPLAY:")

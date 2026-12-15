@@ -121,7 +121,7 @@ def create_app(state: AppState | None = None, workers: bool = True) -> FastAPI:
             w.stop()
 
     app = FastAPI(title="MonteCarlo Lab API", version="0.6.0", lifespan=lifespan)
-    app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:3100", "http://127.0.0.1:3100"],
                        allow_methods=["*"], allow_headers=["*"])
 
     def S() -> AppState:
@@ -179,6 +179,15 @@ def create_app(state: AppState | None = None, workers: bool = True) -> FastAPI:
                 "minute": m.minute(), "open": o, "prev_close": di.prev_close,
                 "change": price - di.prev_close, "change_pct": price / di.prev_close - 1.0,
                 "half_spread_bp_est": di.half_spread * 1e4}
+
+    @app.get("/bars/{ticker}")
+    def bars(ticker: str) -> dict[str, Any]:
+        """The current session's 1-minute bars released so far (time = session minute; 0 is 09:30 New York)."""
+        t = known(ticker)
+        m = S().market
+        b = m.bars(t)
+        return {"ticker": t, "session": str(m.session().date()), "mode": m.mode, "minute": m.minute(),
+                "bars": b[["minute", "open", "high", "low", "close", "volume"]].to_dict(orient="records")}
 
     @app.get("/replay/sessions/{ticker}")
     def replay_sessions(ticker: str) -> dict[str, Any]:

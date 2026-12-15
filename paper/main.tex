@@ -1,0 +1,387 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% ELEN E6885 final project report (ICML 2025 double-column format).
+% In Overleaf: open the "ICML 2025" template, replace its example .tex with this
+% file, and upload refs.bib and the figures/ folder (PDFs from
+% experiments/make_paper_figures.py). Every number comes from results/ in the repo.
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\documentclass{article}
+
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{subfigure}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\newcommand{\theHalgorithm}{\arabic{algorithm}}
+
+\usepackage[accepted]{icml2025}
+
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{mathtools}
+\usepackage{amsthm}
+\usepackage[capitalize,noabbrev]{cleveref}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+
+\theoremstyle{plain}
+\newtheorem{proposition}{Proposition}
+\theoremstyle{remark}
+\newtheorem*{remark}{Remark}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Var}{\operatorname{Var}}
+\newcommand{\F}{\mathcal{F}}
+
+\icmltitlerunning{ELEN 6885 Project: Variance-Reduced Monte Carlo for a Budget-Constrained RL Trading Advisor}
+
+\begin{document}
+
+\twocolumn[
+\icmltitle{ELEN 6885 Project\\
+Variance-Reduced Monte Carlo for Reinforcement Learning:\\
+A Budget-Constrained Intraday Trading Advisor}
+
+\begin{icmlauthorlist}
+\icmlauthor{Your Name}{cu}
+\end{icmlauthorlist}
+
+\icmlaffiliation{cu}{Columbia University}
+\icmlcorrespondingauthor{Your Name}{uni@columbia.edu}
+
+\icmlkeywords{Reinforcement Learning, Monte Carlo, Variance Reduction, Control Variates, Optimal Execution}
+
+\vskip 0.3in
+]
+
+\printAffiliationsAndNotice{}
+
+\begin{abstract}
+Monte Carlo (MC) simulation is the engine behind both risk forecasts and simulator-based reinforcement learning (RL), and its noise decides what RL can learn. We build an intraday advisor that, given a stock position and a hard buy budget, suggests at each interval how many shares to buy or sell to maximize a mean-variance objective of end-of-day P\&L. The decision problem is a budget-constrained Markov decision process (MDP) with an exact dynamic-programming (DP) solution, which lets us measure every learning method against ground truth. Our main tool is a \emph{martingale control variate}: replacing the realized price increment in the reward by its conditional mean leaves every policy's value, and every policy-gradient expectation, unchanged, while removing the dominant noise. On policy evaluation it reduces variance by $6\times10^{7}$ (zero drift) and $2\times10^{5}$ (known drift); combined with randomized quasi-MC and antithetic paths, by up to $4\times10^{11}$. It cuts REINFORCE gradient variance by $130$--$3{,}900\times$, and with it all 5 seeds reach 95\% of the DP value gap within 8,320 episodes, while plain and baseline-only REINFORCE stall at 68--72\%. DQN and PPO close 92--102\% of the gap. Common random numbers, RQMC and antithetic rollouts drive a significance-gated live advisor that never exceeds the budget. On 360 held-out real ticker-days, the advisor cuts the daily P\&L standard deviation to 0.42 of holding (95\% CI 0.37--0.48). We also benchmark the classical variance-reduction methods at equal cost and report the cases where they fail.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+A trader holding $q_0$ shares at the open faces a sequential decision every few minutes: sell to reduce exposure, buy with spare cash, or hold. Each trade pays a spread and market impact; holding carries price risk to the close. This is the inventory or execution problem of \citet{almgren2001}, studied with RL by \citet{nevmyvaka2006} and \citet{ning2021}. Two practical requirements shape our version. First, the user sets a \emph{maximum buy budget} $B_{\max}$ that the advice must never exceed. Second, the advice must be honest about uncertainty: a suggested trade should come with an interval, and numerical (simulation) error must be kept apart from model error.
+
+Both requirements put Monte Carlo at the centre. The value of a trading policy, its policy gradient and the comparison of two candidate trades are all MC expectations over price paths. In this problem, the gaps that matter are small next to the noise. With zero drift, the best policy beats holding by about \$1.75 per day in the mean-variance objective, on a position whose daily P\&L has a standard deviation of about \$1,200. Plain MC therefore needs millions of episodes to rank policies, and plain REINFORCE learns nothing useful (\cref{sec:exp}).
+
+This project asks how much variance reduction can do for RL in such a setting, and builds a working system around the answer. The contributions are:
+\begin{itemize}
+\item \textbf{A budget-constrained intraday inventory MDP with exact ground truth.} Hard constraints (budget, per-trade cap, integer shares, no shorting) are enforced by projection inside the environment for every policy. An exact DP over all integer inventories gives the optimal policy and value, so DQN, PPO, fitted Q-iteration (FQI) and REINFORCE can be scored as the share of the hold-to-optimal gap they close.
+\item \textbf{A martingale control variate for RL rewards} (\cref{prop:mcv}). It is unbiased for values and for policy gradients under every policy, and costs nothing. It gives the largest variance reductions we measured, for both evaluation and learning.
+\item \textbf{A significance-gated rollout advisor.} Candidate trades are compared with holding on common random numbers (CRN), scrambled Sobol points and antithetic pairs. A trade is suggested only if the lower 90\% bound of its gain over holding is positive.
+\item \textbf{An equal-cost benchmark} of 16 classical variance-reduction methods plus Greeks estimators and their combinations, including antithetic, control variates, importance sampling (IS), stratification, Latin hypercube, randomized QMC, MLMC/MLQMC, conditional MC and Greeks estimators. Failures such as cross-entropy IS in 64 dimensions are reported.
+\item \textbf{Validation on real data}: calibrated volatility forecasts on 6 stocks over 18 months of held-out data, and a backtest of the advisor on 360 held-out ticker-days of real 1-minute prices. The system also includes a live/replay API (\cref{sec:system}).
+\end{itemize}
+
+\section{Background and Related Work}
+\label{sec:related}
+
+\textbf{Variance reduction for MC.} Classical methods are surveyed by \citet{glasserman2003}. They include antithetic variates, control variates, stratification and Latin hypercube sampling, IS with tilts found by optimization \citep{ghs1999} or cross-entropy \citep{rubinstein1999}, randomized QMC with scrambled Sobol nets \citep{owen1995} and Brownian-bridge or PCA path construction, multilevel MC \citep{giles2008}, conditional MC for stochastic volatility \citep{heston1993,andersen2008}, least-squares MC for optimal stopping \citep{longstaff2001}, and adjoint Greeks \citep{giles2006aad}. These are usually benchmarked one at a time on option prices. We compare them at equal wall-clock cost, and then carry the useful ones into RL.
+
+\textbf{Variance reduction in RL.} Policy-gradient variance is usually reduced with baselines \citep{williams1992,greensmith2004} and action-dependent control variates \citep{grathwohl2018}. \citet{mao2019} show that when an exogenous input process drives the dynamics, baselines that depend on that input can cut variance sharply. Our martingale control variate exploits the same structure, an exogenous price process, but removes the input's noise from the reward itself rather than from the baseline. PEGASUS \citep{ng2000pegasus} fixes the simulator's random numbers so that policy comparisons are less noisy, which is the CRN idea we use for policy differences and rollouts. Off-policy evaluation by per-decision IS \citep{precup2000} and its doubly robust variants \citep{jiang2016} is known to have high variance over long horizons; we measure that directly.
+
+\textbf{RL for trading and execution.} \citet{almgren2001} solve mean-variance liquidation in closed form for a linear-impact model. \citet{nevmyvaka2006} apply tabular RL to execution, and \citet{ning2021} double DQN. We differ in three ways. The task is \emph{inventory management with an optional buy budget} rather than liquidation of a fixed order. Learners are scored against an exact DP, not only against heuristics. And the emphasis is on the MC estimators that RL relies on.
+
+\section{Approach}
+\label{sec:approach}
+
+\subsection{Market model and forecasts}
+For each ticker and day, the simulator needs the open-to-close variance and how it spreads over the session. The variance forecast is HAR-RV-IV \citep{corsi2009} on 5-minute realized variance and the VIX, refitted every 21 days on the previous 2,500 days only. GJR-GARCH-$t$ \citep{glosten1993}, filtered historical simulation, Heston \citep{heston1993} and GBM with 63-day historical volatility serve as further ensemble members and benchmarks. The intraday seasonality is the average squared 1-minute return profile of the previous 60 sessions. The rest-of-day forecast at minute $\tau$ is
+\begin{equation}
+\sigma^2_{\mathrm{rem}}(\tau) = \hat v_{oc}\, W_{\mathrm{rem}}(\tau)\, \rho_\tau^{\phi_\tau},\quad \phi_\tau=\tfrac{W_{\mathrm{done}}}{W_{\mathrm{done}}+\kappa},
+\label{eq:rod}
+\end{equation}
+where $\rho_\tau$ is realized over expected variance so far and $\kappa=0.2$ was chosen on calibration sessions. Forecasts carry two separate error terms. \texttt{numerical\_se} comes from independent RQMC replications and shrinks with more draws. \texttt{model\_spread} is the dispersion across ensemble members plus GARCH parameter uncertainty, and does not shrink. Spreads are estimated from 1-minute high/low/close bars \citep{abdi2017}.
+
+\subsection{The budget-constrained inventory MDP}
+A session is split into $n$ decision intervals of $\Delta\in\{1,\dots,5\}$ minutes (78 for $\Delta=5$). The state is $s_t=(t,S_t,q_t,b_t)$: time, price, shares held and remaining budget. Within the simulator, prices follow simple returns
+\begin{equation}
+S_{t+1}=S_t\,(1+\mu_t+\sigma_t\varepsilon_{t+1}),\qquad \E[\varepsilon_{t+1}\mid\F_t]=0,
+\end{equation}
+with $\sigma_t^2$ from \cref{eq:rod} and the seasonality, and $\mu_t=0$ unless a signal is given. The action $u_t\in\mathbb{Z}$ is the number of shares to trade. Its cost is $c(u)=|u|S_t(h+\eta|u|/V_t)$, with half-spread $h$, impact coefficient $\eta$ and expected interval volume $V_t$. The environment \emph{projects} every action onto the feasible set:
+\begin{equation}
+|u_t|\le \bar u,\quad q_t+u_t\ge 0,\quad u_t S_t + c(u_t)\le b_t \text{ if } u_t>0,
+\end{equation}
+taking the feasible integer trade closest to the request. The budget update is $b_{t+1}=b_t-(u_tS_t+c(u_t))^{+}$, so sales never refill it. The cumulative cost of buys therefore never exceeds $B_{\max}$, for \emph{any} policy, learned or not. A mean-variance reward with relative risk aversion $\lambda=\gamma/(q_0S_0+B_{\max})$ is
+\begin{equation}
+r_t = q_{t+1}(S_{t+1}-S_t) - c(u_t) - \lambda\, q_{t+1}^2 S_t^2 \sigma_t^2 .
+\label{eq:reward}
+\end{equation}
+The presets Low, Medium and High are $\gamma\in\{0.169,1.69,16.9\}$. Medium was calibrated to halve the variance of end-of-day P\&L relative to holding; the measured ratio is 0.503. The end-of-day mode is either \emph{hold} or \emph{flat}; in flat mode a final forced trade to the target is charged.
+
+\subsection{Martingale control variate}
+\begin{proposition}
+\label{prop:mcv}
+Let $\bar r_t = q_{t+1}S_t\mu_t - c(u_t) - \lambda q_{t+1}^2S_t^2\sigma_t^2$ be the reward with the price increment replaced by its conditional mean. Take any policy $\pi$, possibly randomized with randomness independent of $\varepsilon_{t+1}$. Then (i) $Q^\pi$ and $V^\pi$ are the same under $r$ and $\bar r$, so the optimal policies are the same; and (ii) the REINFORCE estimator $\sum_t \nabla\log\pi(u_t|s_t)(\sum_{k\ge t}\bar r_k - b(s_t))$ has the same expectation as with $r$.
+\end{proposition}
+\begin{proof}
+$D_k=r_k-\bar r_k=q_{k+1}S_k\sigma_k\varepsilon_{k+1}$. The trade $u_k$, and hence $q_{k+1}$, is $\F_k$-measurable, so $\E[D_k\mid\F_k]=0$. (i) follows by the tower property. For (ii), $\nabla\log\pi(u_t|s_t)$ is $\F_k$-measurable for $k\ge t$, so $\E[\nabla\log\pi(u_t|s_t)D_k]=0$.
+\end{proof}
+\begin{remark}
+$D_k$ carries the price noise, with standard deviation of order $q S\sigma\sqrt{n}\approx\$1{,}200$ per day here, while the policy-dependent signal is a few dollars. With zero drift, the only randomness left in $\sum_t \bar r_t$ is how the policy reacts to the price. The control variate needs the simulator's conditional mean, so it applies to training and evaluation in simulation; real-data backtests (\cref{sec:e7}) use realized P\&L.
+\end{remark}
+
+\subsection{Solvers}
+\textbf{Exact DP.} Backward induction runs over every integer inventory up to $q_0+B_{\max}/S_{\min}$, with a linear-interpolated budget grid and a 31-point log-price grid with 9-node Gauss--Hermite expectations (numba). \textbf{FQI/LSMC} \citep{ernst2005,longstaff2001} regresses on post-decision states with degree-4 polynomials. \textbf{DQN} \citep{mnih2015} acts on the DP's 21-level action grid. \textbf{PPO} \citep{schulman2017} uses a continuous action mapped to shares with a dead zone, with low exploration noise, GAE $\lambda=1$ and learning rate $10^{-4}$; the default settings dithered and lost to holding. Both use Stable-Baselines3 \citep{raffin2021}. \textbf{REINFORCE} uses a masked softmax over the action grid and a HOLD prior. It has four variants: plain; a leave-one-out baseline; baseline plus the martingale control variate; and additionally Sobol paths (156 dimensions) with antithetic pairs, including the action uniforms. Baselines are hold, TWAP, Almgren--Chriss and myopic one-step MC.
+
+\subsection{Significance-gated rollout advisor}
+At live state $s$, the advisor runs one-step rollout policy improvement \citep{bertsekas2019} on the DP base policy (\cref{alg:advisor}). All candidates share the same paths (CRN), so the estimated gain $\hat Q(s,u)-\hat Q(s,0)$ is a paired difference. Scrambled Sobol points with antithetic pairs reduce its variance further, and $R=8$ independent scramblings give a valid $t$-interval.
+
+\begin{algorithm}[t]
+\caption{Significance-gated rollout advice}
+\label{alg:advisor}
+\begin{algorithmic}[1]
+\STATE {\bfseries Input:} state $s$, base policy $\pi_0$ (exact DP), feasible grid $\mathcal{U}(s)\ni 0$, $R$ scramblings, $P$ paths, level $1-\alpha$, $g_{\min}$
+\FOR{$r=1$ {\bfseries to} $R$}
+\STATE $Z\leftarrow$ scrambled Sobol normals $(P/2)$, append $-Z$ (antithetic)
+\FOR{$u\in\mathcal{U}(s)$}
+\STATE $\hat Q_r(u)\leftarrow$ mean over $Z$ of $\sum_k\bar r_k$: trade $u$, then follow $\pi_0$ (projected)
+\ENDFOR
+\STATE $\Delta_r(u)\leftarrow \hat Q_r(u)-\hat Q_r(0)$ \hfill (CRN: same $Z$)
+\ENDFOR
+\STATE $g(u)\leftarrow\overline{\Delta}(u)$, $\ell(u)\leftarrow g(u)-t_{R-1,1-\alpha/2}\,\mathrm{se}(u)$
+\STATE {\bfseries return} $\arg\max\{g(u):\ell(u)>0,\,g(u)>g_{\min}\}$, else HOLD
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{System}
+\label{sec:system}
+The system has about 10k lines of Python (6.6k in the library, the rest experiments and tests). A FastAPI service serves forecasts with fan charts, the VR race, advisor sessions and accuracy reports, and streams ticks, forecasts and recommendations over a websocket. The same code runs in replay mode (stored 1-minute SIP bars at 1--60$\times$ speed) and live mode (IEX bars, market-data API only; the system never calls a broker order endpoint). Every recommendation is logged with its state, and the realized outcome is filled in at the close. The budget is checked again by projection in the API, and a test drives the API with a deliberately faulty rollout that requests unlimited buys.
+
+\section{Experiments}
+\label{sec:exp}
+
+\textbf{Setup.} All experiments use 5 seeds and report mean $\pm$ std over seeds. Variance ratios are $\Var(\text{plain})/\Var(\text{method})$ at equal samples; ``gain'' also divides by wall-clock time, $(\Var\,t)_{\text{plain}}/(\Var\,t)_{\text{method}}$. RL experiments use a reference position of 200 shares at \$500, $B_{\max}=\$50{,}000$, 1.2\% open-to-close volatility, a 2\,bp half-spread and $\Delta=5$\,min. There are two simulator environments: \emph{zero drift}, where the optimal policy only sells to reduce risk, and \emph{known drift} of $+0.4\%$ per day, where buying pays and the budget binds. Data: 15 years of daily bars and 2 years of 1-minute SIP bars for SPY, AAPL, MSFT, NVDA, AMZN and JPM.
+
+\subsection{Classical variance reduction at equal cost}
+\cref{tab:vr} summarizes E1--E3: $2^{14}$ paths, 100 replications for single methods and 50 for combinations. The best method depends on the problem, and combinations multiply gains when their sources of variance differ. Two failures are reported as measured. Cross-entropy IS on the 64-dimensional Heston call has an equal-cost gain of $0.009$ (E1): its tilt, fitted in all dimensions, degenerates. Restricting the tilt to the price normals moves the variance ratio from $0.050$ to $1.20\pm0.23$ (E3), so it is no longer harmful but has no real gain. Pairing IS with a control variate loses on the tail problems.
+
+\begin{table}[t]
+\caption{Equal-cost gains over plain MC (mean $\pm$ std, 5 seeds). E2: fitted RMSE-vs-$N$ slope (plain MC $-0.51\pm0.04$).}
+\label{tab:vr}
+\vskip 0.05in
+\begin{center}
+\begin{small}
+\begin{tabular}{@{}llr@{}}
+\toprule
+Problem & Method & Gain \\
+\midrule
+Arith.\ Asian & control variate & $334\pm114$ \\
+ & RQMC-PCA & $106\pm37$ \\
+ & RQMC-PCA + CV (E3) & $1006\pm184$ \\
+Digital & Neyman stratification & $137\pm24$ \\
+ATM call & Latin hypercube & $50\pm15$ \\
+10-day crash prob. & CE importance sampling & $31\pm6$ \\
+Heston call & conditional MC & $20\pm6$ \\
+ & conditional MC + RQMC (E3) & $119\pm38$ \\
+ & CE IS, all 64 dims & $0.009$ \\
+Call delta & FD with CRN (vs indep.) & $466\pm107$ \\
+Digital delta & likelihood ratio & $484\pm116$ \\
+\midrule
+ATM call (E2) & RQMC-bridge slope & $-1.06\pm0.05$ \\
+\bottomrule
+\end{tabular}
+\end{small}
+\end{center}
+\vskip -0.15in
+\end{table}
+
+\subsection{Learning against exact ground truth}
+\cref{tab:solvers} scores every solver on the same $2^{14}$ paths. With zero drift, the exact DP never buys at any grid state or on any simulated path; it only sells down to the risk-optimal level. DQN and PPO close 96--98\% of the gap. With drift, PPO slightly \emph{exceeds} the DP value (1.018) because it may trade any integer, while the DP is exact only on its 21-level grid. DQN reaches 97.5\% of the value but closes only $0.917\pm0.052$ of the gap, short of our 95\% target. FQI matches the DP value to 0.01\%, but its strict action agreement with the DP is only 65\% with drift, against our 90\% target. Most disagreements are near-ties along the budget dimension: in 91.6\% of grid states FQI's action loses at most \$1 against the DP optimum (mean loss \$0.25). Budget hinge features did not raise agreement.
+
+\begin{table}[t]
+\caption{Share of the hold-to-DP gap closed (value $V$ is the expected mean-variance objective in USD). 0 budget violations over all evaluations.}
+\label{tab:solvers}
+\vskip 0.05in
+\begin{center}
+\begin{small}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+ & Zero drift & Known drift \\
+\midrule
+$V$ hold / DP & $-16.22$ / $-14.47$ & $384.5$ / $547.0$ \\
+\midrule
+FQI (LSMC) & $0.967\pm0.000$ & $1.000\pm0.000$ \\
+DQN & $0.965\pm0.019$ & $0.917\pm0.052$ \\
+PPO & $0.980\pm0.008$ & $1.018\pm0.001$ \\
+Rollout advisor & loss \$0.0005/state & loss \$0.63/state \\
+Myopic MC & $0.000$ & $0.003$ \\
+TWAP / A--C & $-5.2$ / $-3.3$ & $-1.3$ / $-2.2$ \\
+\bottomrule
+\end{tabular}
+\end{small}
+\end{center}
+\vskip -0.15in
+\end{table}
+
+\subsection{Variance-reduced policy evaluation (E5)}
+\cref{fig:e5} shows the variance of estimating the DP policy's value from 256 episodes (40 replications per seed). Antithetic paths, RQMC and a terminal-wealth control variate give $10^{3}$--$10^{4}$. The martingale control variate gives $6.0\times10^{7}$ (zero drift) and $2.0\times10^{5}$ (drift), and combining it with RQMC and antithetic paths gives $4.3\times10^{11}$ and $3.4\times10^{6}$. All $|z|$-scores of bias are below 1, with the reference's own error included. For \emph{policy differences}, CRN alone reduces variance by $460\times$ (DP vs FQI, zero drift) and $1.6\times10^{5}\times$ (drift); adding the martingale control variate gives up to $6.2\times10^{9}$. Off-policy evaluation from $\epsilon$-greedy FQI episodes by per-decision IS collapses: the effective sample size is 2.8 of 256. Weighted IS with the martingale control variate cuts its variance $135\times$ but keeps a bias of $-\$5.4$, so on-policy simulation with CRN is the right tool here.
+
+\begin{figure}[t]
+\begin{center}
+\centerline{\includegraphics[width=\columnwidth]{figures/e5_value_vr.pdf}}
+\caption{Variance reduction for estimating a policy's value (E5, log scale, mean over 5 seeds). The martingale control variate dominates; it composes with RQMC and antithetic paths.}
+\label{fig:e5}
+\end{center}
+\vskip -0.3in
+\end{figure}
+
+\subsection{Variance-reduced policy gradients (E6)}
+REINFORCE is trained with 64 episodes per update for 300 updates (\cref{fig:e6}). The leave-one-out baseline alone leaves the gradient variance unchanged (ratio $\approx1.0$), because the noise comes from prices, not from the policy. The martingale control variate reduces gradient variance by $3{,}932\times$ (zero drift) and $132\times$ (drift) at the initial policy, and by up to $8{,}490\times$ mid-training. With drift, all 5 seeds then reach 95\% of the gap (final $0.987\pm0.001$, median 8,320 episodes); plain and baseline-only reach $0.68\pm0.07$ and $0.72\pm0.05$ with no seed at 95\%. Adding Sobol paths and antithetic pairs gave no further gain. With zero drift the whole gap is \$1.75 per episode and exploratory trades cost more than that. No variant gets the stochastic policy back to HOLD's value, although the control-variate variants come closest ($-8.2$ vs $-18.8$ for plain, in units of the gap). This is a limitation of softmax exploration in this problem.
+
+\begin{figure*}[t]
+\begin{center}
+\centerline{\includegraphics[width=0.9\textwidth]{figures/e6_learning.pdf}}
+\vskip -0.1in
+\caption{REINFORCE learning curves (value of the stochastic policy as the share of the hold-to-DP gap, mean $\pm$ std over 5 seeds; dashed: 95\% target and HOLD). The martingale control variate turns a stalled learner into one that converges.}
+\label{fig:e6}
+\end{center}
+\vskip -0.25in
+\end{figure*}
+
+\subsection{Forecast accuracy and real-day backtest}
+\label{sec:e7}
+\textbf{Forecasts (E4).} Over the held-out period 2025-06-17 to 2026-12-11 (6 tickers, 2,048 draws, 5 seeds), the best model by CRPS \citep{gneiting2007} has 80\% interval coverage of 0.810 at 1 day (ensemble) and 0.773/0.796/0.814 for rest-of-day forecasts from 10:00, 12:00 and 14:00 (HAR-RV-IV), all within 75--85\%. Every model beats GBM at 1 day by Diebold--Mariano \citep{diebold1995}, with statistics from $-2.9$ to $-4.1$. Numerical error (seed std of mean CRPS, $<0.06\times10^{-4}$) is far below the differences between models ($0.1$--$1.7\times10^{-4}$).
+
+\textbf{Advisor backtest (E7).} For each of 6 tickers we take the last 60 sessions (2026-09-17 to 2026-12-11), a position of about \$50,000 and $B_{\max}=\$25{,}000$. The advisor builds its day model from earlier data only and trades every 5 minutes on the real 1-minute prices; the simulated P\&L reproduces the real path exactly. \cref{fig:e7} and \cref{tab:e7} (appendix) show the results. The advisor cuts the standard deviation of daily P\&L to $0.424$ of holding (95\% paired-bootstrap CI 0.372--0.484) at \$3.05 of costs per day. It spent \$0 of the budget, as it should with zero drift; myopic MC spent up to \$24,955 of \$25,000, within the cap. The mean P\&L difference against holding (+\$99, CI 38--165) reflects this window's negative drift, not skill: the advisor has no directional view. Almgren--Chriss and TWAP reduce risk further only because they liquidate fully by the close.
+
+\begin{figure}[t]
+\begin{center}
+\centerline{\includegraphics[width=\columnwidth]{figures/e7_risk.pdf}}
+\caption{Real-day backtest (E7): daily P\&L std relative to holding, 360 ticker-days, paired bootstrap 95\% CI. *Liquidate to zero by the close.}
+\label{fig:e7}
+\end{center}
+\vskip -0.3in
+\end{figure}
+
+
+\section{Conclusion}
+\label{sec:conclusion}
+In a decision problem where the value gaps are dollars and the noise is thousands, variance reduction determines what RL can do. One structural observation, that the price increment in the reward is a martingale difference, gives an unbiased control variate. That control variate reduces policy-evaluation variance by up to $10^{11}$ in combination with RQMC and antithetic paths, and turns non-converging REINFORCE into a learner that reaches 98.7\% of the optimal gap. CRN makes policy comparisons cheap enough for a live, significance-gated advisor, and on real held-out days that advisor halves the risk of holding without breaking its budget. We also report the misses: FQI's action agreement with drift, DQN's gap with drift, REINFORCE with zero drift, high-dimensional cross-entropy IS, and off-policy IS.
+
+\textbf{Future work.} (i) A validated intraday drift signal. The advisor currently has zero drift, so its advice is risk management only; the drift environment shows how much a real signal would be worth. (ii) Short selling and a multi-asset portfolio state, which need function approximation beyond the exact DP. (iii) Learned (neural) control variates for rewards whose conditional mean is unknown, for example under jumps or impact with memory. (iv) The web front end (Next.js; fan charts, VR race, advisor in replay mode, in progress), live websocket ingestion for the S\&P 100/500, and hosting for invited users.
+
+\bibliography{refs}
+\bibliographystyle{icml2025}
+
+\newpage
+\appendix
+\onecolumn
+
+\section{Statement of Team Member Contributions}
+This project was completed entirely by Your Name: problem formulation, the MDP and martingale control variate, all code (simulation and variance-reduction library, forecasting models, DP/FQI/RL solvers, rollout advisor, experiments, API) and the report. % Edit as needed; if your course requires it, disclose here any AI assistance used for coding or writing.
+The ICML 2025 \LaTeX\ template on Overleaf was used for formatting.
+
+\section{Code and Reproducibility}
+Code: \url{https://github.com/Prnv04/mc-lab} (tags \texttt{phase-0} to \texttt{phase-6}). Every number in this report is written by a script in \texttt{experiments/} to \texttt{results/}; \texttt{results/SUMMARY.md} collects them, and \texttt{experiments/make\_paper\_figures.py} draws the figures. Experiments ran on a Windows laptop (CPU only, 7.6\,GB RAM), with at most 3 worker processes. Main commands:
+\begin{verbatim}
+python experiments/e1_efficiency.py        # E1  (results/E1)
+python experiments/e3_combinations.py      # E3
+python experiments/e4_accuracy.py          # E4
+python experiments/phase4_advisor.py       # solvers vs DP (results/phase4)
+python experiments/e5_policy_eval.py       # E5
+python experiments/e6_pg_training.py       # E6
+python experiments/e7_backtest.py          # E7
+python -m mclab.api                        # API in replay mode
+\end{verbatim}
+
+\section{Additional Results}
+
+\begin{table}[h]
+\caption{E5: variance of policy-value estimates relative to plain MC (256 episodes, 40 replications $\times$ 5 seeds).}
+\label{tab:e5full}
+\begin{center}
+\begin{small}
+\begin{tabular}{lrrrr}
+\toprule
+ & \multicolumn{2}{c}{Zero drift} & \multicolumn{2}{c}{Known drift} \\
+Method & var ratio & mean bias $z$ & var ratio & mean bias $z$ \\
+\midrule
+antithetic & $7{,}840\pm2{,}417$ & $0.49$ & $5{,}307\pm1{,}282$ & $0.10$ \\
+RQMC & $1{,}737\pm552$ & $-0.97$ & $1{,}751\pm529$ & $-0.80$ \\
+terminal-wealth CV & $482\pm167$ & $-0.38$ & $2{,}655\pm1{,}048$ & $0.34$ \\
+martingale CV & $(6.0\pm1.2)\times10^{7}$ & $-0.03$ & $(2.0\pm0.6)\times10^{5}$ & $-0.13$ \\
+martingale CV + RQMC + antithetic & $(4.3\pm0.9)\times10^{11}$ & $-0.93$ & $(3.4\pm1.2)\times10^{6}$ & $0.58$ \\
+\midrule
+CRN, DP $-$ FQI difference & $460\pm77$ & & $(1.6\pm0.4)\times10^{5}$ & \\
+CRN + martingale CV, DP $-$ FQI & $(6.2\pm1.5)\times10^{9}$ & & $(1.1\pm0.5)\times10^{7}$ & \\
+CRN, DP $-$ hold difference & $17\pm3$ & & $14\pm2$ & \\
+\bottomrule
+\end{tabular}
+\end{small}
+\end{center}
+\end{table}
+
+\begin{table}[h]
+\caption{E6: REINFORCE (64 episodes/update, 300 updates, 5 seeds). Gap closed by the stochastic policy at the end; gradient-variance ratio vs plain at the initial policy and at a common mid-training policy.}
+\label{tab:e6full}
+\begin{center}
+\begin{small}
+\begin{tabular}{llrrrr}
+\toprule
+Env & Variant & final gap & seeds $\ge$95\% & var ratio (init) & var ratio (mid) \\
+\midrule
+drift & plain & $0.681\pm0.071$ & 0/5 & 1 & 1 \\
+ & LOO baseline & $0.722\pm0.052$ & 0/5 & 0.99 & 1.11 \\
+ & + martingale CV & $0.987\pm0.001$ & 5/5 (8,320 ep.) & 132 & 884 \\
+ & + Sobol + antithetic & $0.987\pm0.002$ & 5/5 (8,320 ep.) & 135 & 929 \\
+\midrule
+zero drift & plain & $-18.8\pm0.8$ & 0/5 & 1 & 1 \\
+ & LOO baseline & $-18.9\pm0.6$ & 0/5 & 1.00 & 0.99 \\
+ & + martingale CV & $-8.2\pm6.6$ & 0/5 & 3{,}932 & 3{,}919 \\
+ & + Sobol + antithetic & $-8.4\pm6.5$ & 0/5 & 3{,}810 & 3{,}077 \\
+\bottomrule
+\end{tabular}
+\end{small}
+\end{center}
+\end{table}
+
+\begin{table}[h]
+\caption{E4: held-out forecast accuracy (CRPS $\times10^{4}$ of log returns, 80\% coverage, Diebold--Mariano statistic vs GBM; negative is better).}
+\label{tab:e4}
+\begin{center}
+\begin{small}
+\begin{tabular}{llrrr}
+\toprule
+Horizon & Model & CRPS & cov.\ 80\% & DM vs GBM \\
+\midrule
+1 day & ensemble & 91.5 & 0.810 & $-4.13$ \\
+ & HAR-RV-IV & 91.6 & 0.804 & $-3.66$ \\
+ & GBM (63-day vol) & 93.2 & 0.819 & -- \\
+rest of day from 10:00 & HAR-RV-IV & 58.0 & 0.773 & $-2.88$ \\
+rest of day from 12:00 & HAR-RV-IV & 39.2 & 0.796 & $-3.91$ \\
+rest of day from 14:00 & HAR-RV-IV & 27.1 & 0.814 & $-4.17$ \\
+\bottomrule
+\end{tabular}
+\end{small}
+\end{center}
+\end{table}
+
+\begin{table}[h]
+\caption{E7 on held-out real days (USD per ticker-day).}
+\label{tab:e7}
+\vskip 0.05in
+\begin{center}
+\begin{small}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Policy & mean & std & CVaR95 & cost \\
+\midrule
+Advisor (DP, HAR) & $-44.6$ & 368 & $-984$ & 3.05 \\
+DP, GBM vol & $-47.2$ & 362 & $-986$ & 3.39 \\
+Myopic MC & $-53.5$ & 492 & $-1246$ & 8.41 \\
+TWAP & $-94.1$ & 659 & $-1775$ & 4.39 \\
+Hold & $-144.0$ & 868 & $-2333$ & 0 \\
+\bottomrule
+\end{tabular}
+\end{small}
+\end{center}
+\vskip -0.15in
+\end{table}
+
+\paragraph{Negative results kept in the record.} (1) Budget-hinge features for FQI lowered strict agreement with drift from 0.653 to 0.572. (2) An empirical per-horizon shape for the 10:00 forecast raised CRPS at every intraday horizon (PIT KS from 0.03 to 0.07) and was rejected. (3) In development runs, PPO with default settings did worse than holding (it dithered between buying and selling) until exploration noise was lowered and a dead zone added; only the final configuration is reported.
+
+\end{document}
