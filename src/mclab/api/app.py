@@ -23,7 +23,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import iterate_in_threadpool, run_in_threadpool
 
-from mclab.api import daymodel
+from mclab.api import daymodel, insights
 from mclab.api import services as sv
 from mclab.api.db import DB
 from mclab.api.hub import Client, Hub
@@ -228,6 +228,36 @@ def create_app(state: AppState | None = None, workers: bool = True) -> FastAPI:
             raise HTTPException(422, str(e)) from e
 
 
+    async def view(fn, *args: Any) -> dict[str, Any]:
+        try:
+            return await run_in_threadpool(fn, *args)
+        except FileNotFoundError as e:
+            raise HTTPException(404, str(e)) from e
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from e
+
+    @app.get("/forecast/{ticker}/yesterday")
+    async def get_yesterday(ticker: str) -> dict[str, Any]:
+        return await view(insights.yesterday, known(ticker), S().market.session())
+
+    @app.get("/options/{ticker}")
+    async def get_options(ticker: str, expiry: str | None = None,
+                          kind: Literal["call", "put"] = "call") -> dict[str, Any]:
+        return await view(insights.options_view, known(ticker), expiry, kind)
+
+    @app.get("/market")
+    async def get_market() -> dict[str, Any]:
+        return await view(insights.market_overview, S().market.session())
+
+    @app.get("/vix")
+    async def get_vix() -> dict[str, Any]:
+        return await view(insights.vix_view, S().market.session())
+
+    @app.get("/settings/status")
+    def settings_status() -> dict[str, Any]:
+        """Which keys are configured (yes or no only, never their values)."""
+        return {"mode": S().market.mode, "keys": insights.key_status()}
+
     @app.get("/lab/options")
     def lab_options() -> dict[str, Any]:
         from mclab.vr.problems import standard_problems
@@ -272,6 +302,10 @@ def create_app(state: AppState | None = None, workers: bool = True) -> FastAPI:
     @app.get("/advisor/{sid}/recommendation")
     async def recommendation(sid: str) -> dict[str, Any]:
         return await run_in_threadpool(S().advisor.recommend, session_or_404(sid))
+
+    @app.get("/advisor/{sid}/outlook")
+    async def advisor_outlook(sid: str) -> dict[str, Any]:
+        return await view(insights.pnl_outlook, S().advisor.sessions[session_or_404(sid)], S().market)
 
     @app.get("/advisor/{sid}/log")
     def advisor_log(sid: str) -> list[dict]:

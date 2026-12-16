@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -23,5 +24,12 @@ def path(key: str) -> Path:
 
 
 def universe(name: str = "dev") -> list[str]:
-    """Symbols of a named universe defined in the config."""
-    return list(load_config()["universe"][name])
+    """Symbols of a named universe: from the config, or the latest index snapshot (``sp100``, ``sp500``)."""
+    cfg = load_config()["universe"]
+    if name in cfg:
+        return list(cfg[name])
+    files = sorted(path("universe_dir").glob(f"{name}_*.csv"))
+    if not files:
+        raise KeyError(f"unknown universe {name!r}: not in the config and no snapshot in {path('universe_dir')}")
+    with files[-1].open(encoding="utf-8", newline="") as f:
+        return [row["symbol"] for row in csv.DictReader(f)]

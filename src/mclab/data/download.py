@@ -89,6 +89,34 @@ def download_daily(symbols: list[str], start: str, end: str | None, scratch: boo
                     adjusted="split and dividend adjusted (auto_adjust=True)")
 
 
+def download_market_daily(index: str = "sp100", start: str = "2024-06-01", end: str | None = None) -> None:
+    """Daily bars of a whole index for the Market page, in one file apart from the experiments' daily data.
+
+    ``download_daily`` is not used here on purpose: with a late ``start`` it could refetch, and so shorten, the
+    long history of the development tickers that every experiment depends on.
+    """
+    f = path("data_raw") / "yfinance" / "daily_market" / f"{index}.parquet"
+    frames, failed = [], []
+    for sym in tqdm(universe(index), desc=f"daily {index}"):
+        try:
+            df = yfs.daily(sym, start, end)
+        except Exception as exc:  # one bad symbol must not lose the other 100
+            log.warning("market daily %s failed: %s", sym, exc)
+            df = pd.DataFrame()
+        if df.empty:
+            failed.append(sym)
+            continue
+        frames.append(validate_bars(df.assign(source="yfinance"), "date", f"daily {sym}"))
+    if not frames:
+        raise RuntimeError(f"no daily bars downloaded for {index}")
+    full = pd.concat(frames, ignore_index=True)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    full.to_parquet(f, index=False)
+    manifest.record(f"daily_market_{index}", full, f, "yfinance", missing=failed,
+                    adjusted="split and dividend adjusted (auto_adjust=True)")
+    log.info("market daily %s: %d symbols, missing %s", index, len(frames), failed)
+
+
 # -------------------------------------------------------------------------- intraday
 def _alpaca_intraday(symbols: list[str], end: pd.Timestamp, scratch: bool) -> None:
     cfg = load_config()["data"]
@@ -243,6 +271,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--end", default=None)
     ap.add_argument("--interval", default="1Min")
     ap.add_argument("--from-scratch", action="store_true")
+    ap.add_argument("--market-daily", metavar="INDEX", default=None,
+                    help="only download daily bars of a whole index (sp100, sp500) for the Market page")
     args = ap.parse_args(argv)
 
     load_dotenv(ROOT / ".env")
@@ -251,6 +281,9 @@ def main(argv: list[str] | None = None) -> None:
                         handlers=[logging.FileHandler(ROOT / "logs" / "download.log"), logging.StreamHandler()])
     if args.interval != "1Min":
         raise SystemExit("only --interval 1Min is supported")
+    if args.market_daily:
+        download_market_daily(args.market_daily, args.start or "2024-06-01", args.end)
+        return
     cfg = load_config()
     start = args.start or cfg["data"]["daily_start"]
     symbols = universe(args.universe)
