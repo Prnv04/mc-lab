@@ -39,6 +39,10 @@ expect "websocket handshake" 101 -m 5 --http1.1 -b "$JAR" -H "Origin: $SITE" -H 
 $DC exec -T api id -u | grep -qx 10001 && echo "ok   api does not run as root"
 [ "$($DC port api 8000 2>/dev/null | grep -c ':[1-9]' || true)" = 0 ] && echo "ok   api port is not public"
 
+if [ -n "${BROWSER_SHOTS:-}" ]; then
+  python deploy/browser_test.py "$($DC exec -T api python -m mclab.api.auth invite | sed 's/.*: //')" "$BROWSER_SHOTS"
+fi
+
 # accounts survive a restart; backup and restore work inside the container
 $DC exec -T api python -c "from mclab.workers.refresh import backup; print('ok   backup', backup())"
 $DC restart api >/dev/null
