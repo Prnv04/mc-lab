@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { get, Status, WS } from "@/lib/api";
+import { get, Status, streamUrl } from "@/lib/api";
 
 type Msg = Record<string, unknown> & { type: string };
 type Listener = (m: Msg) => void;
@@ -52,7 +52,7 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
     let failures = 0;
     let dropped = false;
     const connect = () => {
-      const s = new WebSocket(WS);
+      const s = new WebSocket(streamUrl());
       ws.current = s;
       s.onopen = () => {
         s.send(JSON.stringify(subs.current));

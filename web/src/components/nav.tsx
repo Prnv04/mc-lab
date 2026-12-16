@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { clock, post } from "@/lib/api";
+import { useAccount } from "./account";
 import { useMarket } from "./market-context";
 
 const LINKS = [
@@ -19,6 +20,7 @@ const LINKS = [
 
 export function Nav() {
   const path = usePathname();
+  const { required, user, signOut } = useAccount();
   const { status, apiDown, refreshStatus } = useMarket();
   const menu = useRef<HTMLElement>(null);
   // on narrow screens the menu scrolls sideways: bring the current page's link into view
@@ -48,16 +50,22 @@ export function Nav() {
             );
           })}
         </nav>
-        <div className="ml-auto text-xs">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2 text-xs">
           {apiDown ? (
             <span className="rounded-md border border-down/50 bg-down/10 px-2 py-1 text-down-soft">
               API not reachable: start it with <code className="num">python -m mclab.api</code>
             </span>
           ) : status?.replay ? (
-            replayControls()
+            user?.admin && replayControls()
           ) : status ? (
             liveBadge()
           ) : null}
+          {required && user && (
+            <span className="flex items-center gap-2 text-muted">
+              {user.name}
+              <button className="rounded-md bg-surface-2 px-2 py-1 text-text hover:bg-border" onClick={signOut}>Sign out</button>
+            </span>
+          )}
         </div>
       </div>
       {status?.replay && !apiDown && (

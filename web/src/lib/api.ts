@@ -1,23 +1,32 @@
 // Client for the MonteCarlo Lab API (src/mclab/api/app.py).
 
-export const API = process.env.NEXT_PUBLIC_API ?? "http://127.0.0.1:8000";
-export const WS = API.replace(/^http/, "ws") + "/stream";
-
-export async function get<T>(path: string): Promise<T> {
-  const r = await fetch(API + path, { cache: "no-store" });
-  if (!r.ok) throw new Error(await errorText(r));
-  return r.json() as Promise<T>;
+/** Where the API is: NEXT_PUBLIC_API ("/api" when hosted), else port 8000 on the machine that served the page. */
+function base(): string {
+  return process.env.NEXT_PUBLIC_API || `http://${typeof window === "undefined" ? "127.0.0.1" : window.location.hostname}:8000`;
 }
 
-export async function post<T>(path: string, body: unknown): Promise<T> {
-  const r = await fetch(API + path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!r.ok) throw new Error(await errorText(r));
-  return r.json() as Promise<T>;
+export function streamUrl(): string {
+  return new URL(base() + "/stream", window.location.href).href.replace(/^http/, "ws");
 }
+
+/** Fired when the server says the login is gone, so that the sign-in page comes back. */
+export const SIGNED_OUT = "mclab-signed-out";
+
+async function call(path: string, init: RequestInit = {}): Promise<Response> {
+  const r = await fetch(base() + path, { cache: "no-store", credentials: "include", ...init });
+  if (!r.ok) {
+    if (r.status === 401) window.dispatchEvent(new Event(SIGNED_OUT));
+    throw new Error(await errorText(r));
+  }
+  return r;
+}
+
+const json = (method: string, body: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+export const get = async <T>(path: string): Promise<T> => (await call(path)).json();
+export const post = async <T>(path: string, body: unknown): Promise<T> => (await call(path, json("POST", body))).json();
+export const put = async <T>(path: string, body: unknown): Promise<T> => (await call(path, json("PUT", body))).json();
+export const del = async <T>(path: string): Promise<T> => (await call(path, { method: "DELETE" })).json();
 
 async function errorText(r: Response): Promise<string> {
   try {
@@ -32,12 +41,8 @@ async function errorText(r: Response): Promise<string> {
 
 /** Streams newline-delimited JSON, calling onRow for each line. */
 export async function postStream<T>(path: string, body: unknown, onRow: (row: T) => void): Promise<void> {
-  const r = await fetch(API + path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!r.ok || !r.body) throw new Error(await errorText(r));
+  const r = await call(path, json("POST", body));
+  if (!r.body) throw new Error("no response body");
   const reader = r.body.getReader();
   const dec = new TextDecoder();
   let buf = "";
@@ -236,4 +241,9 @@ export type Accuracy = {
   advisor_backtest_config?: { n_days: number; position_usd: number; B_max: number; tickers: string[] };
   paper_trading: { n: number; trades: number; mean_trade_gain: number | null; total_gain: number | null; mean_expected_gain: number | null };
   data_freshness: Record<string, string>;
+};
+
+export type Holding = {
+  ticker: string; shares: number; budget_usd: number; interval_min: number;
+  eod_mode: "hold" | "flat"; flat_target: "zero" | "initial"; risk: "low" | "medium" | "high";
 };

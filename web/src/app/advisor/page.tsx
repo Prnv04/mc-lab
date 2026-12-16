@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { EChartsOption } from "echarts";
 import { AnimatePresence, motion } from "framer-motion";
-import { AdvisorSummary, Bar, clock, get, post, Quote, Recommendation, signed, usd } from "@/lib/api";
+import { AdvisorSummary, Bar, clock, del, get, Holding, post, put, Quote, Recommendation, signed, usd } from "@/lib/api";
 import { useMarket } from "@/components/market-context";
 import { EChart } from "@/components/echart";
 import { OutlookChart, ReplayDay } from "@/components/advisor-extras";
@@ -39,7 +39,23 @@ export default function AdvisorPage() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  useEffect(() => setForm((f) => ({ ...f, ...loadPrefs() })), []);
+  const [holdings, setHoldings] = useState<Holding[]>([]);
+  const day = status?.session;
+
+  useEffect(() => {
+    if (apiDown) return;
+    loadPrefs().then((p) => setForm((f) => ({ ...f, ...p }))).catch(() => undefined);
+    get<Holding[]>("/holdings").then(setHoldings).catch(() => undefined);
+  }, [apiDown]);
+
+  // Sessions run on the server: show them again after a page reload.
+  useEffect(() => {
+    if (apiDown || !day) return;
+    get<AdvisorSummary[]>("/advisor/sessions").then((list) => {
+      setSessions(list);
+      setRecs(Object.fromEntries(list.map((s) => [s.session_id, s.history])));
+    }).catch(() => undefined);
+  }, [apiDown, day]);
 
   // Refetch when the API comes back (the page may load while the API is still starting).
   useEffect(() => {
@@ -64,6 +80,11 @@ export default function AdvisorPage() {
     if (m.type === "recommendation") addRec(m.recommendation as Recommendation);
   }), [onMessage, addRec]);
 
+  const stop = (id: string) => {
+    del(`/advisor/${id}`).catch(() => undefined);
+    setSessions((old) => old.filter((s) => s.session_id !== id));
+  };
+
   const start = async (e: React.FormEvent) => {
     e.preventDefault();
     if (form.budget_usd === "") {
@@ -75,6 +96,10 @@ export default function AdvisorPage() {
     try {
       const s = await post<AdvisorSummary>("/advisor/session", form);
       setSessions((old) => [s, ...old]);
+      const { ticker, ...rest } = form;
+      put<Holding>(`/holdings/${ticker}`, rest)
+        .then((h) => setHoldings((old) => [...old.filter((x) => x.ticker !== h.ticker), h].sort((a, b) => a.ticker.localeCompare(b.ticker))))
+        .catch(() => undefined);
       const r = await get<Recommendation>(`/advisor/${s.session_id}/recommendation`);
       addRec(r);
     } catch (e) {
@@ -108,6 +133,18 @@ export default function AdvisorPage() {
       )}
 
       <Card title="Holding and settings">
+        {holdings.length > 0 && (
+          <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-xs text-muted">Saved holdings:</span>
+            {holdings.map((h) => (
+              <span key={h.ticker} className="flex items-center overflow-hidden rounded-md border border-border bg-surface-2">
+                <button className="num px-2 py-1 hover:bg-border" onClick={() => setForm(h)} title="Fill the form with this holding">{h.ticker} {h.shares}</button>
+                <button className="border-l border-border px-2 py-1 text-muted hover:bg-border hover:text-text" aria-label={`Forget ${h.ticker}`}
+                  onClick={() => del(`/holdings/${h.ticker}`).then(() => setHoldings((old) => old.filter((x) => x.ticker !== h.ticker))).catch(() => undefined)}>x</button>
+              </span>
+            ))}
+          </div>
+        )}
         <form onSubmit={start} className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
           <Field label="Ticker">
             <select value={form.ticker} onChange={(e) => set("ticker", e.target.value)} className="input">
@@ -164,7 +201,7 @@ export default function AdvisorPage() {
       <AnimatePresence>
         {sessions.map((s) => (
           <motion.div key={s.session_id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-            <HoldingCard summary={s} recs={recs[s.session_id] ?? []} setGlow={setGlow} />
+            <HoldingCard summary={s} recs={recs[s.session_id] ?? []} setGlow={setGlow} onStop={() => stop(s.session_id)} />
           </motion.div>
         ))}
       </AnimatePresence>
@@ -183,7 +220,7 @@ function Field({ label, info, children }: { label: string; info?: string; childr
   );
 }
 
-function HoldingCard({ summary, recs, setGlow }: { summary: AdvisorSummary; recs: Recommendation[]; setGlow: (x: number | null) => void }) {
+function HoldingCard({ summary, recs, setGlow, onStop }: { summary: AdvisorSummary; recs: Recommendation[]; setGlow: (x: number | null) => void; onStop: () => void }) {
   const { status } = useMarket();
   const ticker = String(summary.settings.ticker);
   const dt = Number(summary.settings.interval_min);
@@ -240,7 +277,7 @@ function HoldingCard({ summary, recs, setGlow }: { summary: AdvisorSummary; recs
       <div className="grid gap-5 lg:grid-cols-[1.1fr_2fr]">
         <div className="min-w-0 space-y-4">
           <div className="flex items-baseline justify-between">
-            <h2 className="text-lg font-semibold">{ticker}</h2>
+            <h2 className="text-lg font-semibold">{ticker} <button onClick={onStop} className="ml-2 rounded-md bg-surface-2 px-2 py-0.5 align-middle text-xs font-normal text-muted hover:bg-border hover:text-text">{rec?.label === "CLOSED" ? "Remove" : "Stop"}</button></h2>
             <span className="num text-sm text-muted">
               {quote ? <Flash value={quote.price}>{usd(quote.price)}</Flash> : "-"} {quote && <span className={quote.change >= 0 ? "text-up-soft" : "text-down-soft"}>{quote.change >= 0 ? "▲ +" : "▼ "}{(100 * quote.change_pct).toFixed(2)}%</span>}
             </span>

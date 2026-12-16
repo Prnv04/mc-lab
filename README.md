@@ -19,6 +19,8 @@ Final project for ELEN E6885 (Reinforcement Learning), Columbia, Fall 2026.
 | 6 | Backend API | done (tag `phase-6`) |
 | 7a | Minimal UI | done (tag `phase-7a`) |
 | 7b | Full UI (eight pages) | done (tag `phase-7b`) |
+| 8 | Live data hardening | done (tag `phase-8`) |
+| 9 | Invite-only accounts and limits | done (tag `phase-9`) |
 
 ## Setup
 
@@ -42,18 +44,20 @@ Next.js (App Router, TypeScript, Tailwind v4) in `web/`, talking to the API abov
 - Stock: fan chart, P(up), range, VaR/ES, simulated paths, histogram, the previous session's forecast against what happened, and option prices (Monte Carlo, Black-Scholes, market). Simulation error and model uncertainty are shown separately.
 - VR Lab: equal-cost race of the variance-reduction methods, streamed.
 - Advisor: BUY/SELL/HOLD with the risk-adjusted gain over holding and its 90% interval, budget gauge, simulated P&L to the close (follow the advice vs hold), and a picker for the day to replay.
-- Accuracy: measured forecast and advisor results. Methodology: the method and its limits. Settings: advisor defaults, kept in the browser.
+- Accuracy: measured forecast and advisor results. Methodology: the method and its limits. Settings: advisor defaults, password, and (for administrators) invites.
 
- The app only advises; it never places orders.
+The app only advises; it never places orders.
 
-Run the API first (`python -m mclab.api`), then in `web/`: `npm install` and `npm run dev` (http://localhost:3000). The API URL comes from `NEXT_PUBLIC_API` (see `web/.env.example`). Node.js 20+ is needed; on this machine a portable Node is unpacked in `web/.node/` (git-ignored), used by `make web` and `make web-build`.
+On Windows, double-click `start.cmd` to start both programs and open the site, or run `start.cmd live` for today's market.
+
+By hand: run the API first (`python -m mclab.api`), then in `web/`: `npm install` and `npm run dev` (http://localhost:3000). The API address is port 8000 on the machine that served the page, unless `NEXT_PUBLIC_API` is set. Node.js 20+ is needed; on this machine a portable Node is unpacked in `web/.node/` (git-ignored), used by `make web` and `make web-build`.
 
 ## API (Phase 6)
 
 ```
 python -m mclab.api                          # replay of the last stored session at 1x, http://127.0.0.1:8000/docs
 MCLAB_REPLAY=2026-12-11 MCLAB_REPLAY_SPEED=10 python -m mclab.api
-MCLAB_MODE=live python -m mclab.api          # today's IEX bars from the Alpaca market-data API (keys in .env)
+MCLAB_MODE=live MCLAB_DATA_DIR=data/live python -m mclab.api   # today's IEX prices (market-data keys in .env)
 ```
 
 | Route | What it returns |
@@ -62,10 +66,28 @@ MCLAB_MODE=live python -m mclab.api          # today's IEX bars from the Alpaca 
 | `GET /forecast/{ticker}?horizon=eod\|1d\|1w\|1m&model=ensemble&n=8192` | price quantiles, fan chart to the horizon, terminal histogram, P(up), VaR/ES, `numerical_se` and `model_spread` separately |
 | `POST /lab/run` | VR race at equal paths, one JSON line per replication (running mean, standard error, time, gain) |
 | `POST /advisor/session`, `GET /advisor/{id}/recommendation`, `GET /advisor/{id}/log` | advisor session (holdings, max buy budget, interval, end-of-day mode, risk); BUY/SELL/HOLD with the risk-adjusted gain over holding (not expected profit) and its 90% CI; the logged record |
-| `GET /market`, `GET /vix`, `GET /options/{ticker}?expiry=&kind=call\|put` | S&P 100 overview and VIX view from completed sessions; model vs market option prices at the stored snapshot date |
+| `GET /market?index=sp100\|sp500`, `GET /vix`, `GET /options/{ticker}?expiry=&kind=call\|put` | index overview (live prices in live mode) and VIX view; model vs market option prices at the stored snapshot date |
 | `GET /forecast/{ticker}/yesterday`, `GET /advisor/{id}/outlook`, `GET /settings/status` | previous session's forecast vs the real path; simulated P&L to the close, follow vs hold; data mode and whether keys are set (never the keys) |
 | `GET /accuracy` | E4 forecast accuracy, E7 backtest, the paper-trading record, data freshness |
+| `GET /universe/{ticker}`, `POST /universe/{ticker}/prepare` | whether a ticker is ready; add any S&P 500 stock on demand |
+| `/auth/*`, `/me/prefs`, `/holdings`, `/advisor/sessions`, `/admin/*` | login, per-user settings, saved holdings and sessions, invites and users |
+| `GET /health`, `GET /health/deep` | is it up; does anything need attention (503 names the failing part) |
 | `POST /replay` | change the replayed session, speed (1x to 60x), minute, pause/resume |
 | `WS /stream` | send `{"subscribe": ["SPY"], "sessions": ["<id>"]}`; receive tick, forecast, recommendation and replay messages |
 
 The advisor only advises: no broker trading or order endpoint is ever called (a test checks the source). The max buy budget is enforced by the environment's projection, again by the API before any advice is returned, and is tested with a faulty rollout that asks for unlimited buys. Every recommendation is stored in SQLite (`data/cache/api.sqlite`) with its state, and the close price and realized gain over holding are filled in when the session ends.
+
+## Live mode (Phase 8)
+
+Prices come from the Alpaca IEX market-data stream, with 1-minute bars fetched to fill gaps after a disconnect. If prices stop for too long, the site shows a banner, forecasts stop updating and the advisor says PAUSED instead of advising on old prices. Half days and closed days follow the NYSE calendar. The stored history is refreshed every weekday at 18:30 New York time, and at start if sessions are missing; models are refitted from it for the next session. `MCLAB_DATA_DIR` keeps the live app's data apart from the experiments' data.
+
+## Accounts (Phase 9)
+
+Accounts are off on your own computer, where the API only listens on localhost. With `MCLAB_AUTH=on`, every route except the health checks and the login needs an account, and an account needs a single-use invite code:
+
+```
+python -m mclab.api.auth invite --admin    # the first administrator; later invites can be made in Settings
+python -m mclab.api.auth users | disable NAME | enable NAME | reset NAME
+```
+
+Passwords are stored as salted scrypt hashes. Login tokens and invite codes are stored as SHA-256 hashes. Requests from other websites are refused, and logins, simulations and advisor sessions are rate limited. The API refuses to listen beyond localhost while accounts are off.

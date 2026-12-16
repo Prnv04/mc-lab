@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { EChartsOption } from "echarts";
 import { clock, get, Outlook, post, signed } from "@/lib/api";
+import { useAccount } from "./account";
 import { useMarket } from "./market-context";
 import { EChart } from "./echart";
 import { ErrorNote, Info, Skeleton } from "./ui";
@@ -69,6 +70,7 @@ export function OutlookChart({ sessionId, stamp, closed }: { sessionId: string; 
 /** Pick any of the last 30 stored sessions to replay. */
 export function ReplayDay({ onChanged }: { onChanged: () => void }) {
   const { status, apiDown, refreshStatus } = useMarket();
+  const { user } = useAccount();
   const [days, setDays] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -78,7 +80,7 @@ export function ReplayDay({ onChanged }: { onChanged: () => void }) {
     get<{ recent: string[] }>("/replay/sessions/SPY").then((x) => setDays([...x.recent].reverse())).catch(() => undefined);
   }, [apiDown]);
 
-  if (status?.mode !== "replay") return null;
+  if (status?.mode !== "replay" || !user?.admin) return null;
   const pick = async (session: string) => {
     setBusy(true);
     try {

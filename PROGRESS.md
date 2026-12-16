@@ -85,7 +85,20 @@
 - Fixed: the advice figure was labelled "Expected change in end-of-day P&L". It is the risk-adjusted gain (less risk minus costs), not expected profit. The UI, README and reason text now say so.
 - Checked in the browser (desktop 1280 px and mobile 375 px, Replay Mode): pages load, none scrolls sideways on mobile, saved defaults reach the form, changing the day clears sessions. `next build` passes. Not checked: live mode, a screen reader, measured contrast ratios, reduced-motion mode.
 
+### Phase 8: live data hardening (Track B)
+- `api/livefeed.py`: Alpaca IEX websocket (market data only) with back-off, resubscription and a gap fill over REST after each reconnect. `api/nyse.py`: calendar, half days, next open. `workers/refresh.py`: nightly and catch-up refresh in its own process, any S&P 500 ticker on demand, option snapshots, database backup. `workers/alerts.py`: alerts to Slack, Discord or ntfy.
+- Stale prices pause forecasts and advice (label PAUSED, not logged) and show a banner. Half days: variance share 0.36 and volume share 0.52 of a full day (`experiments/half_days.py`, `results/phase8/half_days.json`; only 4 half days are in the data, so these are rough).
+- Found in the live check on 2026-12-16 and fixed: right after a restart, forecasts used only the bars streamed since the restart, so COST showed a rest-of-day volatility of 0.03% instead of 0.39%. Forecasts and advice now wait until the day's earlier bars are loaded (tested).
+- Checked during market hours on 2026-12-16: live ticks, S&P 100 and 500 heatmaps (502 of 502 symbols live), COST added on demand in about a minute, a full refresh of 503 symbols in 953 s without errors.
+
+### Phase 9: invite-only accounts (Track B)
+- `api/auth.py`: invite code plus password, cookie login, per-user rate limits; saved holdings, defaults and advisor sessions per user. Sign-in page, password change, invites and blocking in Settings.
+- Tests (`tests/test_auth.py`, 10): every route needs a login, invites work once and expire, secrets are stored hashed, users cannot see each other's data, only administrators control the replay and invites, other websites cannot act with a visitor's login, limits hold.
+- Checked in the browser: sign-up with a code, advice, reload keeps the session and the holding, invite creation, sign-out.
+
 ## Decisions
+- Phase 9: invite code plus password instead of magic links, which would need an email provider. Accounts are off by default on localhost and the API refuses to listen publicly without them.
+- Phase 8: the live app has its own data folder (`MCLAB_DATA_DIR=data/live`), so refreshing it never changes experiment results.
 - Phase 7b: Market and VIX views use only sessions before the current one, so a replay never looks ahead. Options use the stored snapshot (2026-12-13) and do not follow the replay clock; the page says so.
 - Phase 7a: Node.js is a portable copy (v26.15.0, SHA-256 checked against nodejs.org) in `web/.node/`, because the system installer needs an admin prompt.
 - Python 3.12 in `.venv`; exact versions pinned in `requirements.txt`.
