@@ -18,6 +18,7 @@ Final project for ELEN E6885 (Reinforcement Learning), Columbia, Fall 2026.
 | 5 | Experiments | done (tag `phase-5`) |
 | 6 | Backend API | done (tag `phase-6`) |
 | 7a | Minimal UI | done (tag `phase-7a`) |
+| 7b | Full UI (eight pages) | done (tag `phase-7b`) |
 
 ## Setup
 
