@@ -1,7 +1,7 @@
 # Progress
 
 ## Current state (2026-12-16)
-- **Phase 7b done** (tag `phase-7b`): the full UI, eight pages. Track A (Phases 0-6 + 7a) is complete; the course report is in `paper/` and the repo is public. Next: Phase 8 (live data hardening) after the owner's go-ahead.
+- **All phases are built** (tags `phase-0` to `phase-10`). The app runs on this computer with `start.cmd` (replay) or `start.cmd live`. It is not hosted: that needs the owner's server and domain (`DEPLOY.md`). Next: the owner's review and changes.
 
 ## Done
 ### Phase 0: setup and data
@@ -96,7 +96,16 @@
 - Tests (`tests/test_auth.py`, 10): every route needs a login, invites work once and expire, secrets are stored hashed, users cannot see each other's data, only administrators control the replay and invites, other websites cannot act with a visitor's login, limits hold.
 - Checked in the browser: sign-up with a code, advice, reload keeps the session and the holding, invite creation, sign-out.
 
+### Phase 10: deployment setup (Track B)
+- `docker-compose.yml`, `deploy/`: website, API with its workers, and Caddy with automatic HTTPS; log rotation, restarts, health checks, API not reachable from outside and not run as root. `workers/restore.py` restores a nightly backup. A new server downloads its own data and says so on the site. `DEPLOY.md` has the steps.
+- CI (`.github/workflows/ci.yml`): linter, tests, website build, and `deploy/smoke_test.sh`, which builds the hosted setup and checks HTTPS, logins, cross-site refusal, websocket, restart, backup and restore, then signs up and opens every page with a real browser (desktop and phone width).
+- First start from an empty folder, run on this computer on 2026-12-16 with real data: 1,132 s, no errors, 503 symbols; the six default stocks were ready after about 5 minutes.
+- Memory on this computer: about 1.4 GB for the API and up to 1 GB for the refresh, hence the 4 GB server in `DEPLOY.md`.
+- `start.cmd` builds the production website, waits for both programs, and says so if an older copy still runs; tested (35 s to ready in live mode).
+- Not tested: a real server with a public certificate, alert delivery to a real webhook, several days of unattended running (nightly refresh at 18:30, a live half day), many users at once.
+
 ## Decisions
+- Phase 10: the workers run inside the API process and the database is SQLite, instead of PLAN.md's separate worker and Postgres. A small invited group fits in one process, and there is less to run and back up.
 - Phase 9: invite code plus password instead of magic links, which would need an email provider. Accounts are off by default on localhost and the API refuses to listen publicly without them.
 - Phase 8: the live app has its own data folder (`MCLAB_DATA_DIR=data/live`), so refreshing it never changes experiment results.
 - Phase 7b: Market and VIX views use only sessions before the current one, so a replay never looks ahead. Options use the stored snapshot (2026-12-13) and do not follow the replay clock; the page says so.
@@ -153,8 +162,9 @@
 - `make` is not installed on this Windows machine. Every Makefile target is a plain command; GNU make can be installed (`winget install ezwinports.make`) if the owner wants `make ...` to work.
 
 ## Next step
-- Track B, Phase 8 (live data hardening: reconnects, stale-data banners, market-closed states, half days) after the owner's go-ahead; it needs a check during US market hours.
-- Repo made public on 2026-12-15 at the owner's request (history checked: no keys, no data files, nothing over 5 MB).
+- The owner reviews the app and lists changes.
+- To go online: a server, a domain, and a check of Alpaca's and Yahoo's data terms (`DEPLOY.md`).
+- Future work: a validated drift signal (the advisor assumes none, so it manages risk and does not predict direction), and the CRPS-weighted ensemble in the live app.
 - After TAQ finishes in the Volatility project: `python -m mclab.data.audit`.
 
 ## Push log

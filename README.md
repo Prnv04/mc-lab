@@ -21,6 +21,7 @@ Final project for ELEN E6885 (Reinforcement Learning), Columbia, Fall 2026.
 | 7b | Full UI (eight pages) | done (tag `phase-7b`) |
 | 8 | Live data hardening | done (tag `phase-8`) |
 | 9 | Invite-only accounts and limits | done (tag `phase-9`) |
+| 10 | Deployment setup, recalibration, backups | built and tested in CI (tag `phase-10`); not hosted yet |
 
 ## Setup
 
@@ -48,7 +49,7 @@ Next.js (App Router, TypeScript, Tailwind v4) in `web/`, talking to the API abov
 
 The app only advises; it never places orders.
 
-On Windows, double-click `start.cmd` to start both programs and open the site, or run `start.cmd live` for today's market.
+On Windows, double-click `start.cmd` to start both programs and open the site (about a minute), or run `.\start.cmd live` for today's market.
 
 By hand: run the API first (`python -m mclab.api`), then in `web/`: `npm install` and `npm run dev` (http://localhost:3000). The API address is port 8000 on the machine that served the page, unless `NEXT_PUBLIC_API` is set. Node.js 20+ is needed; on this machine a portable Node is unpacked in `web/.node/` (git-ignored), used by `make web` and `make web-build`.
 
