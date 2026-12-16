@@ -91,3 +91,7 @@ python -m mclab.api.auth users | disable NAME | enable NAME | reset NAME
 ```
 
 Passwords are stored as salted scrypt hashes. Login tokens and invite codes are stored as SHA-256 hashes. Requests from other websites are refused, and logins, simulations and advisor sessions are rate limited. The API refuses to listen beyond localhost while accounts are off.
+
+## Deployment (Phase 10)
+
+`docker-compose.yml` runs the website, the API with its background jobs, and Caddy for HTTPS on one small server. `DEPLOY.md` has the steps, plus backups, alerts and updates. GitHub Actions runs the linter, the tests that need no market data, the website build, and a test of the whole hosted setup (`deploy/smoke_test.sh`) on every push.

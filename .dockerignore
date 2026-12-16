@@ -1,0 +1,14 @@
+*
+!config
+!data/universe
+!deploy
+!requirements.txt
+!requirements-server.txt
+!results
+!src
+!web
+**/__pycache__
+**/.env*
+web/.next
+web/.node
+web/node_modules

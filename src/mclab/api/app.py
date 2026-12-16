@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import re
 import threading
@@ -95,6 +96,9 @@ class Holding(BaseModel):
     eod_mode: Literal["hold", "flat"] = "hold"
     flat_target: Literal["zero", "initial"] = "zero"
     risk: Literal["low", "medium", "high"] = "medium"
+
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -205,6 +209,14 @@ def create_app(state: AppState | None = None, workers: bool = True) -> FastAPI:
         response.headers.setdefault("Cache-Control", "no-store")
         return response
 
+    @app.exception_handler(FileNotFoundError)
+    async def no_data_yet(request: Request, e: FileNotFoundError) -> JSONResponse:
+        """A new server has no history until its first refresh ends."""
+        log.warning("%s: %s", request.url.path, e)
+        busy = app.state.s.refresh.running is not None
+        return JSONResponse({"detail": "the market history is still being downloaded; try again in a few minutes"
+                             if busy else "this data is not available on the server"}, status_code=503)
+
     # added last, so it is outermost: refusals above also carry the CORS headers
     app.add_middleware(CORSMiddleware, allow_origins=origins, allow_origin_regex=None if origins else LOCAL_ORIGIN,
                        allow_credentials=True, allow_methods=["GET", "POST", "PUT", "DELETE"], allow_headers=["Content-Type"])
@@ -231,6 +243,8 @@ def create_app(state: AppState | None = None, workers: bool = True) -> FastAPI:
         if not TICKER.fullmatch(t):
             raise HTTPException(404, "not a ticker")
         if not has_data(t):
+            if S().refresh.running and t in universe("dev"):
+                raise HTTPException(503, f"the history of {t} is still being downloaded; try again in a few minutes")
             raise HTTPException(404, f"{t} has not been added yet" if t in supported() else
                                 f"{t} is not available: the app covers the S&P 500")
         return t
@@ -398,7 +412,7 @@ def create_app(state: AppState | None = None, workers: bool = True) -> FastAPI:
         if t not in supported():
             return {"ticker": t, "state": "unknown", "detail": f"{t[:12]} is not in the S&P 500 list this app covers."}
         p = S().refresh.preparing.get(t)
-        if p == "preparing":
+        if p == "preparing" or (S().refresh.running and t in universe("dev")):  # a new server is loading these
             return {"ticker": t, "state": "preparing"}
         return {"ticker": t, "state": "available", **({"detail": p} if p else {})}
 
@@ -478,8 +492,6 @@ def create_app(state: AppState | None = None, workers: bool = True) -> FastAPI:
     async def view(fn, *args: Any) -> dict[str, Any]:
         try:
             return await run_in_threadpool(fn, *args)
-        except FileNotFoundError as e:
-            raise HTTPException(404, str(e)) from e
         except ValueError as e:
             raise HTTPException(422, str(e)) from e
 
@@ -590,7 +602,7 @@ def create_app(state: AppState | None = None, workers: bool = True) -> FastAPI:
             out["advisor_backtest"] = json.loads((e7 / "acceptance.json").read_text())
             out["advisor_backtest_config"] = json.loads((e7 / "config.json").read_text())
         out["paper_trading"] = S().db.record()
-        out["data_freshness"] = {t: str(daymodel.sessions(t)[-1].date()) for t in universe("dev")}
+        out["data_freshness"] = {t: str(daymodel.sessions(t)[-1].date()) for t in universe("dev") if has_data(t)}
         return json.loads(json.dumps(out, default=lambda v: None if v != v else float(v)))
 
     @app.websocket("/stream")

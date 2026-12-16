@@ -1,0 +1,44 @@
+# MonteCarlo Lab on one server: website, API with its background workers, and HTTPS. See DEPLOY.md.
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  api:
+    <<: *common
+    build: { context: ., dockerfile: deploy/api.Dockerfile }
+    environment:
+      MCLAB_MODE: ${MCLAB_MODE:-live}
+      MCLAB_AUTH: "on"
+      MCLAB_ORIGINS: https://${DOMAIN:?set DOMAIN in .env}
+      MCLAB_ALERT_URL: ${MCLAB_ALERT_URL:-}
+      MCLAB_REFRESH: ${MCLAB_REFRESH:-on}
+      ALPACA_API_KEY: ${ALPACA_API_KEY:-}
+      ALPACA_SECRET_KEY: ${ALPACA_SECRET_KEY:-}
+      # only Caddy can reach this container: its port is not published
+      FORWARDED_ALLOW_IPS: "*"
+    volumes: ["mclab-data:/data"]
+    stop_grace_period: 30s
+
+  web:
+    <<: *common
+    build: { context: ., dockerfile: deploy/web.Dockerfile }
+
+  caddy:
+    <<: *common
+    image: caddy:2
+    environment: { DOMAIN: "${DOMAIN}" }
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [api, web]
+
+volumes:
+  mclab-data:
+  caddy-data:
+  caddy-config:

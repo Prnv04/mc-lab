@@ -82,7 +82,7 @@ export function Nav() {
   function liveNotices() {
     const notes = [];
     if (status?.feed?.stale) notes.push(`${status.feed.reason} Prices on screen may be old, and advice is paused.`);
-    if (status?.history?.updating) notes.push("Updating the price history. Forecasts use the older history until this finishes.");
+    if (status?.history?.updating) notes.push(status.history.behind >= 999 ? "First start: downloading the price history. Forecasts appear when it is ready." : "Updating the price history. Forecasts use the older history until this finishes.");
     else if (status?.history?.behind) notes.push(`The price history is ${status.history.behind >= 999 ? "missing" : `${status.history.behind} session${status.history.behind > 1 ? "s" : ""} behind`}, so forecasts and day changes may be off.`);
     if (status?.nyse?.open && status.nyse.half_day) notes.push("Half day: the market closes at 1:00 pm New York.");
     return notes.map((n) => (

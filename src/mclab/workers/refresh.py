@@ -39,6 +39,10 @@ def stored_symbols() -> list[str]:
     return sorted(set(universe("dev")) | have)
 
 
+def has_history(ticker: str) -> bool:
+    return (path("data_processed") / "bars_1min" / f"symbol={ticker}.parquet").exists()
+
+
 def last_stored_session() -> pd.Timestamp | None:
     f = path("data_processed") / "bars_1min" / f"symbol={universe('dev')[0]}.parquet"
     if not f.exists():

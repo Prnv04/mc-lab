@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -28,6 +29,7 @@ from mclab.api.livefeed import LiveFeed
 from mclab.api.market import fetch_live_bars
 from mclab.config import load_config, universe
 from mclab.workers.alerts import alert, clear
+from mclab.workers.refresh import has_history
 
 if TYPE_CHECKING:
     from mclab.api.app import AppState
@@ -135,7 +137,7 @@ class Workers:
         m = self.s.market
         bucket = (m.session(), int(m.minute()) // 5)
         for tk in self.active_symbols():
-            if self.last_fc_bucket.get(tk) == bucket or m.freshness(tk)["stale"]:
+            if self.last_fc_bucket.get(tk) == bucket or m.freshness(tk)["stale"] or not has_history(tk):
                 continue
             try:
                 fc = self.s.forecast_cached(tk, "eod", "ensemble", 8192)
@@ -188,14 +190,20 @@ class Workers:
             self.sched.add_job(self.ingest, "interval", seconds=2, id="ingest", next_run_time=now)
             self.sched.add_job(self.watch, "interval", seconds=60, id="watch")
             self.sched.add_job(self.snapshots, "interval", seconds=2, id="snapshots", next_run_time=now)
-            # 18:30 New York: the full-market history is complete and Yahoo has the final daily bar
-            self.sched.add_job(self.nightly, "cron", day_of_week="mon-fri", hour=18, minute=30, timezone=nyse.TZ,
-                               id="nightly", misfire_grace_time=3600)
-            if self.s.refresh.behind() > 0:
-                self.sched.add_job(self.s.refresh.run, args=["catch-up"], id="catch-up", next_run_time=now)
+            if os.environ.get("MCLAB_REFRESH", "on") == "off":  # tests of the deployment setup
+                log.warning("data refresh is off")
+            else:
+                self.schedule_refresh(now)
             if self.feed is not None:
                 self.feed.start()
         self.sched.start()
+
+    def schedule_refresh(self, now: pd.Timestamp) -> None:
+        # 18:30 New York: the full-market history is complete and Yahoo has the final daily bar
+        self.sched.add_job(self.nightly, "cron", day_of_week="mon-fri", hour=18, minute=30, timezone=nyse.TZ,
+                           id="nightly", misfire_grace_time=3600)
+        if self.s.refresh.behind() > 0:
+            self.sched.add_job(self.s.refresh.run, args=["catch-up"], id="catch-up", next_run_time=now)
 
     def stop(self) -> None:
         if self.feed is not None:

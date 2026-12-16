@@ -224,3 +224,46 @@ def test_advice_pauses_on_stale_prices_and_resumes(at):
     assert adv.recommend(s.id)["label"] == "CLOSED"
     with pytest.raises(ValueError, match="market is closed"):
         adv.create(sv.AdvisorSettings("SPY", 10, 1000.0))
+
+
+def test_backup_and_restore(tmp_path, monkeypatch):
+    from mclab.workers import refresh, restore
+
+    monkeypatch.setenv("MCLAB_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("MCLAB_DB", raising=False)
+    f = refresh.db_file()
+    db = DB(f)
+    db.run("INSERT INTO prefs VALUES (1, 'before')")
+    name = refresh.backup()
+    db.run("UPDATE prefs SET data = 'after'")
+    db.conn.close()
+    restore.restore(name)
+    assert DB(f).one("SELECT data FROM prefs")["data"] == "before"
+    kept = list((tmp_path / "cache" / "backups").glob("replaced-*.sqlite"))
+    assert len(kept) == 1 and DB(kept[0]).one("SELECT data FROM prefs")["data"] == "after"
+    with pytest.raises(SystemExit):
+        restore.restore("../api.sqlite")
+
+
+def test_a_new_server_answers_clearly_before_its_data_arrives(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from mclab.api import insights
+    from mclab.api.app import AppState, create_app
+    from mclab.api.hub import Hub
+
+    monkeypatch.setenv("MCLAB_DATA_DIR", str(tmp_path))
+    insights.clear_caches()
+    daymodel.clear_caches()
+    m, db = mk.Market(), DB(":memory:")
+    st = AppState(m, db, Hub(), sv.Advisor(m, db))
+    st.refresh.running = "catch-up"
+    with TestClient(create_app(st, workers=False)) as c:
+        assert c.get("/status").json()["history"] == {"behind": 999, "updating": True}
+        assert c.get("/universe/SPY").json()["state"] == "preparing"
+        assert c.get("/accuracy").status_code == 200
+        for url in ("/market", "/vix", "/quote/SPY", "/forecast/SPY", "/options/SPY"):
+            r = c.get(url)
+            assert r.status_code == 503 and "still being downloaded" in r.json()["detail"], url
+    insights.clear_caches()
+    daymodel.clear_caches()

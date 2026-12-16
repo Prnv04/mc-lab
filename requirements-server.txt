@@ -1,0 +1,21 @@
+# What the hosted API needs (no PyTorch or test tools); versions come from requirements.txt.
+-c requirements.txt
+APScheduler
+arch
+fastapi
+gymnasium
+lxml
+matplotlib
+numba
+numpy
+pandas
+pandas_market_calendars
+pyarrow
+python-dotenv
+PyYAML
+requests
+scipy
+statsmodels
+uvicorn
+websockets
+yfinance
