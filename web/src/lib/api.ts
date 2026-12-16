@@ -174,8 +174,10 @@ export type LabRow = {
 export const usd = (x: number | null | undefined, d = 2) =>
   x == null || !isFinite(x) ? "-" : "$" + x.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 
-export const signed = (x: number, d = 2, unit = "") =>
-  (x > 0 ? "+" : x < 0 ? "-" : "") + Math.abs(x).toFixed(d) + unit;
+export const signed = (x: number, d = 2, unit = "") => {
+  const a = Math.abs(x).toFixed(d);
+  return (Number(a) === 0 ? "" : x > 0 ? "+" : "-") + a + unit; // no "-0"
+};
 
 export const pct = (x: number, d = 1) => (100 * x).toFixed(d) + "%";
 
@@ -186,3 +188,45 @@ export function clock(minute: number): string {
   const mm = String(m % 60).padStart(2, "0");
   return `${h > 12 ? h - 12 : h}:${mm} ${h >= 12 ? "pm" : "am"}`;
 }
+
+// ---------------------------------------------------------------- Phase 7b views
+
+export type MarketRow = {
+  symbol: string; name: string; sector: string; close: number; change_pct: number; dollar_volume: number;
+  vol_annual: number; p_up: number; lo90: number; hi90: number;
+};
+export type MarketView = { index: string; asof: string; rows: MarketRow[]; size_by: string; model: string };
+export type VixView = {
+  asof: string; vix9d: number | null; vix: number; vix3m: number | null; regime: "calm" | "normal" | "stressed";
+  percentile_1y: number; inverted: boolean; implied_daily_move: number; history: { date: string; vix: number }[];
+};
+export type OptionRow = {
+  strike: number; bid: number; ask: number; mid: number; mc: number; mc_se: number; bs: number; model_error: number;
+  delta: number; vega_per_pt: number; market_iv: number;
+};
+export type OptionsView = {
+  ticker: string; snapshot: string; spot: number; spot_date: string; expiry: string; expiries: string[];
+  kind: "call" | "put"; sigma: number; rate: number; n_paths: number; rows: OptionRow[]; notes: string[];
+};
+export type Yesterday = {
+  session: string; fan: FanPoint[]; realized: { minute: number; price: number }[]; close: number;
+  quantiles: Record<string, number>; inside_90: boolean; inside_50: boolean;
+};
+export type OutlookSide = { counts: number[]; mean: number; std: number; p5: number; p95: number; es95: number };
+export type Outlook = { from_minute: number; n_paths: number; edges: number[]; follow: OutlookSide; hold: OutlookSide };
+export type ForecastScore = {
+  horizon: string; model: string; crps_mean: number; crps_numerical_sd: number; cov50_mean: number; cov80_mean: number;
+  cov95_mean: number; pit_ks: number; dm_stat_vs_gbm: number | null; n_forecasts: number;
+};
+export type BacktestRow = {
+  mean_pnl: number; std_pnl: number; cvar95: number; mean_cost: number; std_ratio_vs_hold: number | null;
+  std_ratio_ci_lo: number | null; std_ratio_ci_hi: number | null;
+};
+export type Accuracy = {
+  forecast_models?: ForecastScore[];
+  forecast_config?: { tickers: string[]; heldout_from: string; last_day: string; n_draws: number; seeds: number[] };
+  advisor_backtest?: Record<string, BacktestRow>;
+  advisor_backtest_config?: { n_days: number; position_usd: number; B_max: number; tickers: string[] };
+  paper_trading: { n: number; trades: number; mean_trade_gain: number | null; total_gain: number | null; mean_expected_gain: number | null };
+  data_freshness: Record<string, string>;
+};

@@ -2,20 +2,30 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { clock, post } from "@/lib/api";
 import { useMarket } from "./market-context";
 
 const LINKS = [
   { href: "/", label: "Home" },
+  { href: "/market", label: "Market" },
   { href: "/stock/SPY", label: "Stock" },
   { href: "/lab", label: "VR Lab" },
   { href: "/advisor", label: "Advisor" },
+  { href: "/accuracy", label: "Accuracy" },
+  { href: "/methodology", label: "Methodology" },
+  { href: "/settings", label: "Settings" },
 ];
 
 export function Nav() {
   const path = usePathname();
   const { status, apiDown, refreshStatus } = useMarket();
+  const menu = useRef<HTMLElement>(null);
+  // on narrow screens the menu scrolls sideways: bring the current page's link into view
+  useEffect(() => {
+    const el = menu.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (el && menu.current) menu.current.scrollLeft = el.offsetLeft - menu.current.offsetLeft - 60;
+  }, [path]);
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-bg/80 backdrop-blur">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 md:px-6">
@@ -23,7 +33,7 @@ export function Nav() {
           <span aria-hidden="true" className="inline-block h-2.5 w-2.5 rounded-full bg-accent shadow-[0_0_12px_#38bdf8]" />
           MonteCarlo Lab
         </Link>
-        <nav aria-label="Main" className="flex gap-1 text-sm">
+        <nav ref={menu} aria-label="Main" className="no-scrollbar order-last -mx-1 flex w-full gap-1 overflow-x-auto text-sm lg:order-none lg:mx-0 lg:w-auto">
           {LINKS.map((l) => {
             const active = l.href === "/" ? path === "/" : path.startsWith(l.href.split("/").slice(0, 2).join("/"));
             return (
@@ -31,7 +41,7 @@ export function Nav() {
                 key={l.href}
                 href={l.href}
                 aria-current={active ? "page" : undefined}
-                className={`rounded-md px-3 py-1.5 transition-colors ${active ? "bg-surface-2 text-text" : "text-muted hover:text-text"}`}
+                className={`shrink-0 rounded-md px-2.5 py-1.5 transition-colors ${active ? "bg-surface-2 text-text" : "text-muted hover:text-text"}`}
               >
                 {l.label}
               </Link>

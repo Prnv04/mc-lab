@@ -6,7 +6,9 @@ import { AnimatePresence, motion } from "framer-motion";
 import { AdvisorSummary, Bar, clock, get, post, Quote, Recommendation, signed, usd } from "@/lib/api";
 import { useMarket } from "@/components/market-context";
 import { EChart } from "@/components/echart";
-import { Card, ErrorNote, Info, Skeleton } from "@/components/ui";
+import { OutlookChart, ReplayDay } from "@/components/advisor-extras";
+import { loadPrefs } from "@/lib/prefs";
+import { Card, ErrorNote, Flash, Info, Skeleton } from "@/components/ui";
 
 type Form = {
   ticker: string;
@@ -36,6 +38,8 @@ export default function AdvisorPage() {
   const [recs, setRecs] = useState<Record<string, Recommendation[]>>({});
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => setForm((f) => ({ ...f, ...loadPrefs() })), []);
 
   // Refetch when the API comes back (the page may load while the API is still starting).
   useEffect(() => {
@@ -88,11 +92,13 @@ export default function AdvisorPage() {
         <p className="mt-1 max-w-3xl text-sm text-muted">
           Suggestions only: nothing is ever sent to a broker. Each interval the advisor compares every allowed trade
           with holding on the same simulated paths and suggests a trade only if its 90% lower bound beats holding by
-          more than $1. Suggested buys never exceed your max buy budget, costs included. The session assumes you
+          more than $1, counting both costs and risk. Suggested buys never exceed your max buy budget, costs included. The session assumes you
           follow the advice (paper trading).
           {status?.mode === "replay" && " Replay Mode: the day is replayed from stored 1-minute bars; use the controls at the top to change speed."}
         </p>
       </div>
+
+      <ReplayDay onChanged={() => { setSessions([]); setRecs({}); }} />
 
       <Card title="Holding and settings">
         <form onSubmit={start} className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
@@ -225,11 +231,11 @@ function HoldingCard({ summary, recs, setGlow }: { summary: AdvisorSummary; recs
   return (
     <section className="card p-5" aria-label={`Advice for ${ticker}`}>
       <div className="grid gap-5 lg:grid-cols-[1.1fr_2fr]">
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <div className="flex items-baseline justify-between">
             <h2 className="text-lg font-semibold">{ticker}</h2>
             <span className="num text-sm text-muted">
-              {quote ? usd(quote.price) : "-"} {quote && <span className={quote.change >= 0 ? "text-up-soft" : "text-down-soft"}>{quote.change >= 0 ? "▲ +" : "▼ "}{(100 * quote.change_pct).toFixed(2)}%</span>}
+              {quote ? <Flash value={quote.price}>{usd(quote.price)}</Flash> : "-"} {quote && <span className={quote.change >= 0 ? "text-up-soft" : "text-down-soft"}>{quote.change >= 0 ? "▲ +" : "▼ "}{(100 * quote.change_pct).toFixed(2)}%</span>}
             </span>
           </div>
           {rec ? (
@@ -240,12 +246,12 @@ function HoldingCard({ summary, recs, setGlow }: { summary: AdvisorSummary; recs
               </motion.div>
               {rec.gain != null && (
                 <div className="text-sm">
-                  <div className="text-xs text-muted">Expected change in end-of-day P&L vs holding</div>
+                  <div className="flex items-center gap-2 text-xs text-muted">Risk-adjusted gain vs holding<Info text="The value of lower end-of-day risk, in dollars at your risk setting, minus trading costs. It is not expected profit: with no view on direction, selling costs a little on average and narrows the range of outcomes." /></div>
                   <div className="num text-lg">
                     {signed(rec.gain, 2, " USD")}{" "}
                     <span className="text-sm text-muted">{ciText(rec.gain_lo, rec.gain_hi)}</span>
                   </div>
-                  <div className="text-xs text-muted">The interval is simulation error only; model error (volatility, costs) is not included.</div>
+                  <div className="text-xs text-muted">Not expected profit. The interval covers simulation error only, not model error (volatility, costs).</div>
                 </div>
               )}
               <p className="text-sm"><span className="text-muted">Why: </span>{rec.reason}</p>
@@ -276,13 +282,13 @@ function HoldingCard({ summary, recs, setGlow }: { summary: AdvisorSummary; recs
           </dl>
           <p className="text-[11px] text-muted">{rec?.inputs ? `Data: ${rec.inputs.data}. Drift: ${rec.inputs.drift}.` : ""} {rec?.disclaimer}</p>
         </div>
-        <div>
+        <div className="min-w-0">
           <h3 className="mb-2 text-sm text-muted">Suggestions against the price</h3>
           {timeline ? <EChart option={timeline} height={300} label={`Price of ${ticker} today with the advisor's buy and sell suggestions marked`} /> : <Skeleton className="h-[300px]" />}
-          <div className="mt-3 max-h-48 overflow-y-auto">
+          <div className="mt-3 max-h-48 overflow-auto">
             <table className="num w-full text-xs">
               <thead className="sticky top-0 bg-surface text-muted">
-                <tr className="text-left"><th className="py-1 font-normal">Time</th><th className="font-normal">Advice</th><th className="font-normal">Price</th><th className="font-normal">Gain vs hold (90% CI)</th><th className="font-normal">Budget left</th></tr>
+                <tr className="text-left"><th className="py-1 font-normal">Time</th><th className="font-normal">Advice</th><th className="font-normal">Price</th><th className="font-normal">Risk-adjusted gain (90% CI)</th><th className="font-normal">Budget left</th></tr>
               </thead>
               <tbody>
                 {[...recs].reverse().map((r, i) => (
@@ -297,6 +303,7 @@ function HoldingCard({ summary, recs, setGlow }: { summary: AdvisorSummary; recs
               </tbody>
             </table>
           </div>
+          <OutlookChart sessionId={summary.session_id} stamp={rec ? rec.minute : undefined} closed={rec?.label === "CLOSED"} />
         </div>
       </div>
     </section>

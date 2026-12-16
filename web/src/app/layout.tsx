@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 import { MarketProvider } from "@/components/market-context";
+import { Motion } from "@/components/motion";
 import { Nav } from "@/components/nav";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
@@ -16,7 +17,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={`${inter.variable} ${mono.variable}`}>
       <body>
-        <MarketProvider>
+        <Motion><MarketProvider>
           <div className="glow" aria-hidden="true" />
           <div className="relative z-10">
             <Nav />
@@ -27,7 +28,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               shown separately.
             </footer>
           </div>
-        </MarketProvider>
+        </MarketProvider></Motion>
       </body>
     </html>
   );

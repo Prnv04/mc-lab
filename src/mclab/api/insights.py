@@ -160,6 +160,8 @@ def yesterday(ticker: str, session: pd.Timestamp) -> dict[str, Any]:
 
 def pnl_outlook(sess: AdvisorSession, market: Market, n: int = 4096, bins: int = 40) -> dict[str, Any]:
     """Simulated P&L from now to the close: follow the advice policy vs hold, on the same paths."""
+    if market.session() != sess.session:
+        raise ValueError("this advisor session was for another day")
     with sess.lock:
         q, b, spent = sess.q, sess.b, sess.spent
         t = max(int(market.minute() // sess.dt), sess.last_t + 1)

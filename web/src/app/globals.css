@@ -18,6 +18,10 @@
   --font-mono: var(--font-jetbrains), ui-monospace, monospace;
 }
 
+html {
+  color-scheme: dark;
+}
+
 html,
 body {
   background: var(--color-bg);
@@ -86,3 +90,11 @@ body {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton, .flash-up, .flash-down { animation: none; }
+  .glow { transition: none; }
+}
+
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }

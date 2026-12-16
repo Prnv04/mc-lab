@@ -36,7 +36,7 @@ export function Info({ text }: { text: string }) {
         i
       </button>
       {open && (
-        <span role="tooltip" className="absolute left-6 top-0 z-40 w-72 rounded-lg border border-border bg-surface-2 p-3 text-xs font-normal leading-relaxed text-text shadow-xl">
+        <span role="tooltip" className="fixed inset-x-4 bottom-4 z-50 rounded-lg border border-border bg-surface-2 p-3 text-xs font-normal leading-relaxed text-text shadow-xl sm:absolute sm:inset-x-auto sm:bottom-auto sm:left-6 sm:top-0 sm:w-72">
           {text}
         </span>
       )}
@@ -104,7 +104,7 @@ export function Tabs<T extends string>({ value, options, onChange, label }: {
           role="tab"
           aria-selected={value === o.value}
           onClick={() => onChange(o.value)}
-          className={`rounded-md px-3 py-1 transition-colors ${value === o.value ? "bg-surface-2 text-text" : "text-muted hover:text-text"}`}
+          className={`shrink-0 whitespace-nowrap rounded-md px-3 py-1 transition-colors ${value === o.value ? "bg-surface-2 text-text" : "text-muted hover:text-text"}`}
         >
           {o.label}
         </button>

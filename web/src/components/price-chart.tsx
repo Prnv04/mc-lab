@@ -42,6 +42,9 @@ export function PriceChart({ bars, fan, session, height = 380 }: {
         },
         localization: { timeFormatter: (t: number) => clock(toMinute(t)) },
         crosshair: { mode: 0 },
+        // the whole session is always shown: let the wheel and vertical swipes scroll the page instead
+        handleScroll: { mouseWheel: false, pressedMouseMove: false, vertTouchDrag: false, horzTouchDrag: false },
+        handleScale: { mouseWheel: false, pinch: false, axisPressedMouseMove: false },
       });
       const price = chart.addSeries(lc.AreaSeries, {
         lineColor: "#e6edf3",

@@ -3,12 +3,13 @@
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { EChartsOption } from "echarts";
-import { Bar, clock, Forecast, get, pct, Quote, usd } from "@/lib/api";
+import { Bar, clock, Forecast, get, pct, Quote, usd, VixView } from "@/lib/api";
 import { stepVariances } from "@/lib/fan";
 import { useMarket } from "@/components/market-context";
 import { EChart } from "@/components/echart";
 import { PathRain } from "@/components/path-rain";
 import { PriceChart } from "@/components/price-chart";
+import { OptionsCard, YesterdayCard } from "@/components/stock-extras";
 import { Card, Change, ErrorNote, Flash, Skeleton, Stat, Tabs } from "@/components/ui";
 
 type Horizon = "eod" | "1d" | "1w" | "1m";
@@ -30,7 +31,14 @@ export default function StockPage() {
   const { ticker: raw } = useParams<{ ticker: string }>();
   const ticker = (raw ?? "SPY").toUpperCase();
   const router = useRouter();
-  const { apiDown, setGlow, subscribe, onMessage } = useMarket();
+  const { status, apiDown, setGlow, subscribe, onMessage } = useMarket();
+  const day = status?.session;
+  const [vix, setVix] = useState<VixView | null>(null);
+
+  useEffect(() => {
+    if (apiDown) return;
+    get<VixView>("/vix").then(setVix).catch(() => undefined);
+  }, [apiDown, day]);
   const [universe, setUniverse] = useState<string[]>([]);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [bars, setBars] = useState<Bar[]>([]);
@@ -67,11 +75,11 @@ export default function StockPage() {
       if (m.type === "tick") refresh();
       if (m.type === "forecast") setEod(m.forecast as Forecast);
     });
-  }, [ticker, refresh, subscribe, onMessage]);
+  }, [ticker, refresh, subscribe, onMessage, day, apiDown]);
 
   useEffect(() => {
     get<Forecast>(`/forecast/${ticker}?horizon=eod&model=ensemble`).then(setEod).catch(() => undefined);
-  }, [ticker]);
+  }, [ticker, day, apiDown]);
 
   useEffect(() => {
     setFc(null);
@@ -81,7 +89,7 @@ export default function StockPage() {
         setErr(null);
       })
       .catch((e) => setErr(String(e.message ?? e)));
-  }, [ticker, horizon, model, eod?.minute]);
+  }, [ticker, horizon, model, eod?.minute, day, apiDown]);
 
   const hist = useMemo<EChartsOption | null>(() => {
     if (!fc) return null;
@@ -149,7 +157,7 @@ export default function StockPage() {
           </select>
         </div>
         {quote ? (
-          <div className="flex items-baseline gap-3">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <Flash value={quote.price} className="text-3xl font-semibold">{usd(quote.price)}</Flash>
             <Change value={quote.change} pctValue={quote.change_pct} />
             <span className="text-xs text-muted">vs previous close {usd(quote.prev_close)} - {quote.source}</span>
@@ -191,7 +199,7 @@ export default function StockPage() {
               info="5% and 95% quantiles of the simulated price at the horizon." />
             <Stat label="VaR / ES 95% (per share)" value={`${usd(fc.var95_usd_per_share)} / ${usd(fc.es95_usd_per_share)}`} sub="loss not exceeded 95% of the time / average loss beyond it"
               info="Value at risk and expected shortfall of one share over the horizon, from the simulated distribution." />
-            <Stat label="Forecast volatility" value={pct(fc.stats.sigma, 2)} sub={`to ${HORIZON_TEXT[horizon]}; ${model}`}
+            <Stat label="Forecast volatility" value={pct(fc.stats.sigma, 2)} sub={`to ${HORIZON_TEXT[horizon]}${vix ? `; VIX implies ${pct(vix.implied_daily_move, 2)} a day for the S&P 500` : ""}`}
               info="Standard deviation of the simulated log return to the horizon." />
           </div>
         </>
@@ -223,6 +231,9 @@ export default function StockPage() {
           <EChart option={fanOpt} height={280} label={`Fan chart of ${ticker} price quantiles by trading day`} />
         </Card>
       )}
+
+      <YesterdayCard ticker={ticker} />
+      <OptionsCard ticker={ticker} />
 
       {fc && fc.notes.length > 0 && (
         <ul className="space-y-1 text-xs text-muted">

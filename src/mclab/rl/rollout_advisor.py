@@ -80,7 +80,7 @@ def advise(spec: Spec, day: Day, st: State, base_policy: Policy, n_paths: int = 
         i = int(np.argmax(np.where(good, gain, -np.inf)))
         ci = ("simulation error < 0.01 USD" if hi[i] - lo[i] < 0.01
               else f"{int(level * 100)}% CI [{lo[i]:.2f}, {hi[i]:.2f}]")
-        reason = f"gain {gain[i]:.2f} USD over HOLD, {ci}"
+        reason = f"risk-adjusted gain {gain[i]:.2f} USD over HOLD, {ci}"
     else:
         i = 0
         reason = "no trade beats HOLD significantly"

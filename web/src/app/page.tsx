@@ -6,6 +6,7 @@ import { motion } from "framer-motion";
 import { Forecast, get, Quote, usd } from "@/lib/api";
 import { stepVariances } from "@/lib/fan";
 import { useMarket } from "@/components/market-context";
+import { AdviceDiagram, PathsDiagram, VarianceDiagram } from "@/components/how-diagrams";
 import { PathRain } from "@/components/path-rain";
 import { Change, Skeleton } from "@/components/ui";
 
@@ -68,7 +69,7 @@ export default function Home() {
         {[
           { href: `/stock/${HERO}`, title: "Simulate", text: "Fan chart of where the price may be at the close, a week or a month out, with P(up), VaR and ES." },
           { href: "/lab", title: "Reduce variance", text: "Race Monte Carlo estimators at equal cost and see how much less noise each method leaves." },
-          { href: "/advisor", title: "Get advice", text: "Enter your shares and a buy budget; get BUY, SELL or HOLD with the expected gain and its 90% interval." },
+          { href: "/advisor", title: "Get advice", text: "Enter your shares and a buy budget; get BUY, SELL or HOLD, with what it does to your risk and costs." },
         ].map((c, i) => (
           <motion.div key={c.href} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 * i + 0.2 }}>
             <Link href={c.href} className="card block h-full p-5 transition-colors hover:border-accent/50">
@@ -82,17 +83,17 @@ export default function Home() {
       <section aria-labelledby="how" className="space-y-6">
         <h2 id="how" className="text-2xl font-semibold tracking-tight">How it works</h2>
         <div className="grid gap-4 md:grid-cols-3">
-          <Step n={1} title="Simulate paths">
+          <Step n={1} title="Simulate paths" art={<PathsDiagram />}>
             Today&apos;s volatility comes from models fitted to past data only (HAR-RV-IV, GJR-GARCH, and plain
             historical volatility), spread across the session by its usual intraday pattern. Prices are simulated
             from now to the horizon with zero drift: the app does not claim to know the direction.
           </Step>
-          <Step n={2} title="Reduce the variance">
+          <Step n={2} title="Reduce the variance" art={<VarianceDiagram />}>
             Plain Monte Carlo error shrinks like 1/sqrt(N). Control variates, quasi-random (Sobol) points, antithetic
             pairs and common random numbers cut that error by factors of 10 to over 1,000 at the same cost, so
             forecasts and advice are fast and stable.
           </Step>
-          <Step n={3} title="Advise, within your budget">
+          <Step n={3} title="Advise, within your budget" art={<AdviceDiagram />}>
             An exact dynamic program solves the trade-off between trading costs and end-of-day risk. Each interval,
             simulated rollouts compare every allowed trade with holding; a trade is suggested only when its 90% lower
             bound beats holding. Buys can never exceed your max buy budget.
@@ -108,12 +109,13 @@ export default function Home() {
   );
 }
 
-function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
+function Step({ n, title, art, children }: { n: number; title: string; art: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className="card p-5">
+    <motion.div className="card p-5" initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }} transition={{ duration: 0.4, delay: 0.08 * n }}>
+      <div className="mb-3">{art}</div>
       <div className="num mb-3 flex h-7 w-7 items-center justify-center rounded-full bg-accent/15 text-sm text-accent">{n}</div>
       <h3 className="mb-2 font-medium">{title}</h3>
       <p className="text-sm leading-relaxed text-muted">{children}</p>
-    </div>
+    </motion.div>
   );
 }

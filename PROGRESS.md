@@ -1,7 +1,7 @@
 # Progress
 
-## Current state (2026-12-15)
-- **Phase 7a done** (tag `phase-7a`): minimal Next.js UI (Home, Stock, VR Lab, Advisor in Replay Mode) on the Phase 6 API. Track A (Phases 0-6 + 7a) is complete; the course report is in `paper/` and the repo is public. Next: Track B (Phase 7b onward) after the owner's go-ahead.
+## Current state (2026-12-16)
+- **Phase 7b done** (tag `phase-7b`): the full UI, eight pages. Track A (Phases 0-6 + 7a) is complete; the course report is in `paper/` and the repo is public. Next: Phase 8 (live data hardening) after the owner's go-ahead.
 
 ## Done
 ### Phase 0: setup and data
@@ -78,7 +78,15 @@
 - Checked in the browser against the replay API (2026-12-11): all four pages load with no console errors; VR race on the Asian call (control variate 263x time-adjusted gain, in line with E1's 334 +/- 114); advisor SPY 100 shares Medium gives HOLD, AAPL 500 shares High gives SELL 125 x3, SELL 88, then HOLD at 37 shares; budget untouched.
 - Fixed during the check: the path-rain animation restarted on every live tick (keyed on values now) and was frame-counted (time-based now, so throttled tabs finish); the VR race charged JIT/first-call time to plain MC, inflating every gain (one untimed warm-up run per method now); the ticker list stayed at SPY if the page loaded before the API (refetched when the API comes back); replay buttons remounted every tick and lost keyboard focus (render helpers instead of nested components); sub-cent advice intervals now read "simulation error < $0.01" instead of "[18.76, 18.76]".
 
+### Phase 7b: full UI (Track B)
+- New pages: Market, Accuracy, Methodology, Settings. Stock gained the previous day's forecast vs reality, the options table and the VIX-implied move. Advisor gained the simulated P&L to the close (follow vs hold), a replay-day picker and saved defaults. Home gained step diagrams.
+- New API routes: `/market`, `/vix`, `/options/{ticker}`, `/forecast/{ticker}/yesterday`, `/advisor/{id}/outlook`, `/settings/status`. S&P 100 daily history: 101 symbols, stored apart from the development data.
+- Fixed: an advisor session left open across a day change kept advising with the new day's prices; it now returns CLOSED (tested).
+- Fixed: the advice figure was labelled "Expected change in end-of-day P&L". It is the risk-adjusted gain (less risk minus costs), not expected profit. The UI, README and reason text now say so.
+- Checked in the browser (desktop 1280 px and mobile 375 px, Replay Mode): pages load, none scrolls sideways on mobile, saved defaults reach the form, changing the day clears sessions. `next build` passes. Not checked: live mode, a screen reader, measured contrast ratios, reduced-motion mode.
+
 ## Decisions
+- Phase 7b: Market and VIX views use only sessions before the current one, so a replay never looks ahead. Options use the stored snapshot (2026-12-13) and do not follow the replay clock; the page says so.
 - Phase 7a: Node.js is a portable copy (v26.15.0, SHA-256 checked against nodejs.org) in `web/.node/`, because the system installer needs an admin prompt.
 - Python 3.12 in `.venv`; exact versions pinned in `requirements.txt`.
 - Shared data folder `D:\Projects\Data` (`../Data`) is read-only for this repo; reused data is copied into `data/raw/existing/`. No credentials were found in it.
@@ -132,7 +140,7 @@
 - `make` is not installed on this Windows machine. Every Makefile target is a plain command; GNU make can be installed (`winget install ezwinports.make`) if the owner wants `make ...` to work.
 
 ## Next step
-- Track B, Phase 7b (full UI: Accuracy page, Learn page, motion polish, mobile layout) after the owner's go-ahead.
+- Track B, Phase 8 (live data hardening: reconnects, stale-data banners, market-closed states, half days) after the owner's go-ahead; it needs a check during US market hours.
 - Repo made public on 2026-12-15 at the owner's request (history checked: no keys, no data files, nothing over 5 MB).
 - After TAQ finishes in the Volatility project: `python -m mclab.data.audit`.
 

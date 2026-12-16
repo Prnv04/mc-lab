@@ -95,3 +95,21 @@ def test_outlook_hold_matches_its_definition(client):
     assert o["follow"]["std"] < o["hold"]["std"]  # with zero drift the advice can only cut risk
     assert abs(o["hold"]["mean"]) < 0.05 * o["hold"]["std"]  # zero drift
     assert client.get("/advisor/nope/outlook").status_code == 404
+
+
+def test_advisor_stops_when_the_day_changes():
+    if not HAVE_DATA:
+        pytest.skip("stored 1-minute bars not available")
+    days = daymodel.sessions("SPY")
+    clock = ReplayClock(days[-1], start_minute=30.0)
+    clock.pause()
+    market, db = Market(clock), DB(":memory:")
+    adv = sv.Advisor(market, db, 512, 4)
+    sess = adv.create(sv.AdvisorSettings("SPY", 20, 1000.0))
+    assert adv.recommend(sess.id)["label"] != "CLOSED"
+    n, clock.session = len(sess.history), days[-2]
+    clock.seek(200)
+    r = adv.recommend(sess.id)
+    assert r["label"] == "CLOSED" and r["action"] == 0 and len(sess.history) == n
+    with pytest.raises(ValueError, match="another day"):
+        insights.pnl_outlook(sess, market)

@@ -40,17 +40,20 @@ const AXIS = {
   splitLine: { lineStyle: { color: "#1e2833" } },
 };
 
+const TOOLTIP = { trigger: "axis" as const, confine: true, backgroundColor: "#16202b", borderColor: "#1e2833", textStyle: { color: "#e6edf3" } };
+
 function withTheme(o: EChartsOption): EChartsOption {
   const ax = (a: unknown) =>
     Array.isArray(a) ? a.map((x) => ({ ...AXIS, ...x })) : a ? { ...AXIS, ...(a as object) } : a;
   return {
     backgroundColor: "transparent",
     textStyle: { color: "#e6edf3", fontFamily: "var(--font-inter), sans-serif" },
+    animation: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
     animationDuration: 400,
     grid: { left: 56, right: 20, top: 30, bottom: 36 },
-    tooltip: { trigger: "axis", backgroundColor: "#16202b", borderColor: "#1e2833", textStyle: { color: "#e6edf3" } },
     legend: { textStyle: { color: "#8b98a5" }, top: 0 },
     ...o,
+    tooltip: { ...TOOLTIP, ...(o.tooltip as object | undefined) },
     xAxis: ax(o.xAxis) as EChartsOption["xAxis"],
     yAxis: ax(o.yAxis) as EChartsOption["yAxis"],
   };

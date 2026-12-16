@@ -244,6 +244,8 @@ class Advisor:
         """Advice for the current decision interval (computed once per interval unless ``force``)."""
         sess = self.sessions[sid]
         with sess.lock:
+            if self.market.session() != sess.session:
+                return self._expired(sess)
             t = self.decision_index(sess)
             if t >= sess.day.n:
                 return self._close(sess)
@@ -306,6 +308,15 @@ class Advisor:
             rec.update(rec_after)
             sess.history.append(rec)
             return rec
+
+    def _expired(self, sess: AdvisorSession) -> dict[str, Any]:
+        """The market moved to another day: this session's policy and prices no longer match, so it stops advising."""
+        sess.closed = True
+        S = sess.history[-1]["price"] if sess.history else sess.S_open
+        return {"session_id": sess.id, "label": "CLOSED", "action": 0, "shares": 0, "price": S,
+                "price_source": f"last advice on {sess.session.date()}", "q": sess.q, "budget_left": sess.b,
+                "budget_max": sess.spec.B_max, "minute": SESSION_MINUTES,
+                "reason": f"this session was for {sess.session.date()}; start a new one for the current day"}
 
     def _close(self, sess: AdvisorSession) -> dict[str, Any]:
         S, src = self.market.last_price(sess.settings.ticker)
