@@ -49,10 +49,17 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let closed = false;
     let retry: ReturnType<typeof setTimeout>;
+    let failures = 0;
+    let dropped = false;
     const connect = () => {
       const s = new WebSocket(WS);
       ws.current = s;
-      s.onopen = () => s.send(JSON.stringify(subs.current));
+      s.onopen = () => {
+        s.send(JSON.stringify(subs.current));
+        failures = 0;
+        if (dropped) listeners.current.forEach((fn) => fn({ type: "reconnected" })); // pages refetch what they missed
+        dropped = false;
+      };
       s.onmessage = (e) => {
         const m = JSON.parse(e.data) as Msg;
         if (m.type === "replay") {
@@ -65,7 +72,9 @@ export function MarketProvider({ children }: { children: React.ReactNode }) {
         listeners.current.forEach((fn) => fn(m));
       };
       s.onclose = () => {
-        if (!closed) retry = setTimeout(connect, 2000);
+        if (closed) return;
+        dropped = true;
+        retry = setTimeout(connect, Math.min(1000 * 2 ** failures++, 30000));
       };
     };
     connect();

@@ -40,8 +40,11 @@ def _market_daily(index: str) -> pd.DataFrame:
     return pd.read_parquet(f, columns=["symbol", "date", "close", "volume"]).sort_values(["symbol", "date"])
 
 
-def market_overview(session: pd.Timestamp, index: str = "sp100") -> dict[str, Any]:
-    """Day change, size and model range per stock from the last session completed before ``session``."""
+def market_overview(session: pd.Timestamp, index: str = "sp100", live: Market | None = None) -> dict[str, Any]:
+    """Day change, size and model range per stock from the last session completed before ``session``.
+
+    With ``live`` snapshots: today's prices, and the range and P(up on the day) at today's close.
+    """
     d = _market_daily(index)
     d = d[d["date"] < pd.Timestamp(session)]
     asof = d["date"].max()
@@ -61,8 +64,29 @@ def market_overview(session: pd.Timestamp, index: str = "sp100") -> dict[str, An
                      "p_up": float(norm.cdf(-0.5 * sig)),
                      "lo90": float(c[-1] * math.exp(-0.5 * sig**2 - Z90 * sig)),
                      "hi90": float(c[-1] * math.exp(-0.5 * sig**2 + Z90 * sig))})
+    snaps = dict(live.snapshots) if live is not None and live.is_open() else {}
+    if snaps:
+        left = max(1.0 - live.minute() / live.session_minutes(), 1e-6)
+        for r in rows:
+            s = snaps.get(r["symbol"])
+            if s is None:
+                r["live"] = False
+                continue
+            v = (r["vol_annual"] ** 2 / 252.0) * left
+            px, prev = s["price"], s["prev_close"]
+            r.update(live=True, close=px, change_pct=px / prev - 1.0,
+                     p_up=float(norm.cdf((math.log(px / prev) - 0.5 * v) / math.sqrt(v))),
+                     lo90=px * math.exp(-0.5 * v - Z90 * math.sqrt(v)), hi90=px * math.exp(-0.5 * v + Z90 * math.sqrt(v)))
+        return {"index": index, "asof": str(asof.date()), "live_at": live.snapshots_at.isoformat(), "rows": rows,
+                "size_by": "20-day average dollar volume",
+                "model": f"zero-drift GBM to today's close, {VOL_WINDOW}-day volatility spread evenly over the session"}
     return {"index": index, "asof": str(asof.date()), "rows": rows, "size_by": "20-day average dollar volume",
             "model": f"zero-drift GBM with {VOL_WINDOW}-day volatility, one session ahead"}
+
+
+def clear_caches() -> None:
+    for f in (_market_daily, options_view, yesterday):
+        f.cache_clear()
 
 
 def regime(vix: float) -> str:

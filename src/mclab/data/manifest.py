@@ -10,8 +10,9 @@ from typing import Any
 
 import pandas as pd
 
+from mclab.config import path as config_path
+
 ROOT = Path(__file__).resolve().parents[3]
-MANIFEST = ROOT / "data" / "manifest.json"
 
 
 def frame_checksum(df: pd.DataFrame) -> str:
@@ -21,8 +22,9 @@ def frame_checksum(df: pd.DataFrame) -> str:
 
 
 def load() -> dict[str, Any]:
-    if MANIFEST.exists():
-        return json.loads(MANIFEST.read_text(encoding="utf-8"))
+    f = config_path("manifest")
+    if f.exists():
+        return json.loads(f.read_text(encoding="utf-8"))
     return {"datasets": {}}
 
 
@@ -45,6 +47,7 @@ def record(name: str, df: pd.DataFrame, path: Path, source: str, **extra: Any) -
         entry["symbols"] = sorted(map(str, df["symbol"].unique()))
     entry.update(extra)
     man["datasets"][name] = entry
-    MANIFEST.parent.mkdir(parents=True, exist_ok=True)
-    MANIFEST.write_text(json.dumps(man, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    f = config_path("manifest")
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(man, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return entry

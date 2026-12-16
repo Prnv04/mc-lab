@@ -66,16 +66,29 @@ export function Nav() {
           {status.replay.paused ? ", paused" : ""})
         </div>
       )}
+      {!apiDown && status?.mode === "live" && liveNotices()}
     </header>
   );
   // Plain render helpers, not components: a component declared inside Nav would be a new type on every
   // render, so React would remount it each tick (losing keyboard focus on the replay buttons).
+  function liveNotices() {
+    const notes = [];
+    if (status?.feed?.stale) notes.push(`${status.feed.reason} Prices on screen may be old, and advice is paused.`);
+    if (status?.history?.updating) notes.push("Updating the price history. Forecasts use the older history until this finishes.");
+    else if (status?.history?.behind) notes.push(`The price history is ${status.history.behind >= 999 ? "missing" : `${status.history.behind} session${status.history.behind > 1 ? "s" : ""} behind`}, so forecasts and day changes may be off.`);
+    if (status?.nyse?.open && status.nyse.half_day) notes.push("Half day: the market closes at 1:00 pm New York.");
+    return notes.map((n) => (
+      <div key={n} role="status" className="border-t border-gold/30 bg-gold/10 px-4 py-1 text-center text-xs font-medium text-gold">{n}</div>
+    ));
+  }
   function liveBadge() {
     const open = status?.nyse?.open;
     const next = status?.nyse?.next_open ? new Date(status.nyse.next_open) : null;
     const mins = next ? Math.max(0, Math.round((next.getTime() - Date.now()) / 60000)) : null;
     return open ? (
-      <span className="num rounded-md bg-up/15 px-2 py-1 text-up-soft">LIVE - IEX real time - {clock(status!.minute)}</span>
+      <span className={`num rounded-md px-2 py-1 ${status?.feed?.stale ? "bg-gold/15 text-gold" : "bg-up/15 text-up-soft"}`}>
+        {status?.feed?.stale ? "DELAYED" : "LIVE"} - IEX {status?.feed?.stream ? "real time" : "every 30 s"} - {clock(status!.minute)}
+      </span>
     ) : (
       <span className="rounded-md bg-surface-2 px-2 py-1 text-muted">
         Market closed, showing the last session.

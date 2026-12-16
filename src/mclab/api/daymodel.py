@@ -15,7 +15,8 @@ from functools import lru_cache
 import numpy as np
 import pandas as pd
 
-from mclab.config import path
+from mclab.api import nyse
+from mclab.config import load_config, path
 from mclab.models import intraday
 from mclab.models.base import Innovation, rolling_forecasts
 from mclab.models.garch import Garch
@@ -25,6 +26,18 @@ from mclab.models.panel import daily_panel
 
 SESSION_MINUTES = 390
 KAPPA = 0.2  # intraday shrinkage, chosen in E4 (results/E4/kappa_selection.csv)
+
+
+def clear_caches() -> None:
+    """Forget everything read from disk (after the nightly refresh or when a ticker is added)."""
+    for f in (full_bars, panel, daily_panel, day_inputs):
+        f.cache_clear()
+
+
+def compress(x: np.ndarray, n: int) -> np.ndarray:
+    """A 390-minute profile squeezed into ``n`` minutes, keeping its shape and total."""
+    cum = np.concatenate([[0.0], np.cumsum(x)])
+    return np.diff(np.interp(np.linspace(0, len(x), n + 1), np.arange(len(x) + 1), cum))
 
 
 @lru_cache(maxsize=16)
@@ -93,6 +106,15 @@ def day_inputs(symbol: str, session: pd.Timestamp) -> DayInputs:
         f = rolling_forecasts(model, p, days)
         members[model.name] = {"var_oc": float(f["var_oc"].iloc[0]), "var_cc": float(f["var_cc"].iloc[0])}
         innov[model.name] = f["innovation"].iloc[0]
+    n_min = nyse.session_minutes(session)
+    if n_min < SESSION_MINUTES:
+        cfg = load_config()["advisor"]
+        share = float(cfg["half_day_variance_share"])
+        w, vol = compress(w, n_min), compress(vol, n_min) * float(cfg["half_day_volume_share"])
+        for m in members.values():
+            m["var_cc"] -= (1.0 - share) * m["var_oc"]
+            m["var_oc"] *= share
+        notes.append(f"half day (closes at 13:00): variance set to {share:.0%} of a normal day, from only 4 past half days")
     hist = p[p.index < session]
     if hist.index[-1] < sess[-1]:
         notes.append("daily panel ends before the last intraday session")

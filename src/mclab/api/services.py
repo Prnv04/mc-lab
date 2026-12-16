@@ -18,9 +18,9 @@ from typing import Any, Literal
 import numpy as np
 import pandas as pd
 
-from mclab.api import daymodel
+from mclab.api import daymodel, nyse
 from mclab.api.db import DB
-from mclab.api.market import SESSION_MINUTES, Market, five_minute_rv
+from mclab.api.market import Market, five_minute_rv
 from mclab.config import load_config
 from mclab.models import intraday
 from mclab.models.base import Innovation
@@ -28,13 +28,14 @@ from mclab.models.forecast import LEVELS, build_forecast
 from mclab.rl import dp_solver
 from mclab.rl.costs import CostModel
 from mclab.rl.env import Spec, State, default_cap, lam_from_gamma, project
-from mclab.rl.market import Day, interval_weights
+from mclab.rl.market import Day
 from mclab.rl.rollout_advisor import advise
 
 CFG = load_config()
 ADV = CFG["advisor"]
 HORIZON_DAYS = {"eod": 0, "1d": 1, "1w": 5, "1m": 21}
 FAN_LEVELS = (0.05, 0.25, 0.50, 0.75, 0.95)
+MAX_PER_USER, MAX_RUNNING = 6, 24  # advisor sessions at once (each update takes a few seconds of CPU)
 DP_MEMORY_LIMIT = 400e6  # bytes for the DP value table; larger settings are refused
 
 
@@ -66,9 +67,11 @@ def forecast(market: Market, ticker: str, horizon: str = "eod", model: str = "en
              seed: int = 0) -> dict[str, Any]:
     if horizon not in HORIZON_DAYS:
         raise ValueError(f"horizon must be one of {list(HORIZON_DAYS)}")
+    market.ensure(ticker)
     session = market.session()
     di = daymodel.day_inputs(ticker, session)
-    tau = int(math.floor(market.minute()))
+    n_min = len(di.minute_weights)  # 390, or 210 on a half day
+    tau = min(int(math.floor(market.minute())), n_min)
     bars = market.bars(ticker)
     S, price_src = market.last_price(ticker)
     kr = k_rv(ticker, session)
@@ -84,7 +87,7 @@ def forecast(market: Market, ticker: str, horizon: str = "eod", model: str = "en
     if nd > 1:
         notes.append(f"{horizon}: today's remaining variance plus {nd} days at the next-day forecast "
                      "(flat term structure), normal shocks")
-    if tau >= SESSION_MINUTES and horizon == "eod":
+    if tau >= n_min and horizon == "eod":
         notes.append("the session is over: the close is known")
     if all(v <= 0 for v in var.values()):
         var = {m: 1e-16 for m in var}
@@ -95,9 +98,9 @@ def forecast(market: Market, ticker: str, horizon: str = "eod", model: str = "en
     # fan: quantiles of the price over time, from one set of standardized draws per member
     if nd == 0:
         w = di.minute_weights
-        grid = np.arange(tau, SESSION_MINUTES + 1, 5)
-        if grid[-1] != SESSION_MINUTES:
-            grid = np.append(grid, SESSION_MINUTES)
+        grid = np.arange(tau, n_min + 1, 5)
+        if grid[-1] != n_min:
+            grid = np.append(grid, n_min)
         w_rem = max(w[tau:].sum(), 1e-12)
         share = np.array([w[tau:g].sum() / w_rem for g in grid])
         labels = [f"minute {int(g)}" for g in grid]
@@ -180,6 +183,7 @@ class AdvisorSession:
     last_t: int = -1
     history: list[dict] = field(default_factory=list)
     closed: bool = False
+    user_id: int = 0
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     @property
@@ -188,9 +192,12 @@ class AdvisorSession:
 
 
 def build_day(di: daymodel.DayInputs, S0: float, dt: int) -> Day:
-    n = SESSION_MINUTES // dt
-    w = interval_weights(di.minute_weights, dt)
-    vol = di.minute_volume[: n * dt].reshape(n, dt).sum(axis=1)
+    # the last interval also takes the minutes left over when dt does not divide the session (4-minute intervals)
+    n = len(di.minute_weights) // dt
+    starts = np.arange(n) * dt
+    w = np.add.reduceat(di.minute_weights, starts)
+    w = w / w.sum()
+    vol = np.add.reduceat(di.minute_volume, starts)
     return Day(S0=S0, var=di.members["har_rv_iv"]["var_oc"] * w, volume=np.maximum(vol, 1.0), mu=np.zeros(n))
 
 
@@ -208,7 +215,7 @@ def check_solver_size(spec: Spec, day: Day, nb: int = 3, nx: int = 31) -> None:
     nq = spec.q0 + int(spec.B_max / S_min) + 2
     size = (day.n + 1) * nq * nb * nx * 8
     if size > DP_MEMORY_LIMIT:
-        raise ValueError(f"position plus budget too large for the exact solver at a {SESSION_MINUTES // day.n}-minute "
+        raise ValueError(f"position plus budget too large for the exact solver at this "
                          f"interval ({nq} share levels); use a longer interval or a smaller position")
 
 
@@ -220,8 +227,20 @@ class Advisor:
         self.sessions: dict[str, AdvisorSession] = {}
         self.n_paths, self.n_rep = n_paths, n_rep
 
-    def create(self, s: AdvisorSettings) -> AdvisorSession:
+    def create(self, s: AdvisorSettings, user_id: int = 0) -> AdvisorSession:
         s.validate()
+        running = [x for x in list(self.sessions.values()) if not x.closed and x.session == self.market.session()]
+        if sum(x.user_id == user_id for x in running) >= MAX_PER_USER:
+            raise ValueError(f"you already have {MAX_PER_USER} advisor sessions running; stop one first")
+        if len(running) >= MAX_RUNNING:
+            raise ValueError("the server is running as many advisor sessions as it can; try again later")
+        if not self.market.is_open():
+            nxt = nyse.next_open()
+            raise ValueError(f"the market is closed; the advisor starts again at the next open ({nxt.strftime('%a %b %d, %H:%M')} New York)")
+        self.market.ensure(s.ticker)
+        fresh = self.market.freshness(s.ticker)
+        if fresh["stale"]:
+            raise ValueError(f"live prices are not current, so the advisor cannot start: {fresh['reason']}")
         session = self.market.session()
         di = daymodel.day_inputs(s.ticker, session)
         S_open = self.market.open_price(s.ticker) or self.market.last_price(s.ticker)[0]
@@ -230,11 +249,13 @@ class Advisor:
         check_solver_size(spec, day)
         dp = dp_solver.solve(spec, day, nb=3)
         sess = AdvisorSession(uuid.uuid4().hex[:12], s, session, self.market.mode, spec, day, dp, S_open,
-                              q=s.shares, b=float(s.budget_usd))
+                              q=s.shares, b=float(s.budget_usd), user_id=user_id)
+        for old in [k for k, x in list(self.sessions.items()) if x.session != session]:
+            del self.sessions[old]  # other days' sessions hold large tables; their advice stays in the log
         self.sessions[sess.id] = sess
         self.db.add_session(sess.id, pd.Timestamp.now().isoformat(), sess.mode, str(session.date()), s.ticker,
                             {**s.__dict__, "half_spread": di.half_spread, "S_open": S_open, "lam": spec.lam,
-                             "cap": spec.cap})
+                             "cap": spec.cap}, user_id)
         return sess
 
     def decision_index(self, sess: AdvisorSession) -> int:
@@ -247,8 +268,14 @@ class Advisor:
             if self.market.session() != sess.session:
                 return self._expired(sess)
             t = self.decision_index(sess)
-            if t >= sess.day.n:
+            if t < sess.last_t:
+                return self._expired(sess, "the replay was rewound; start a new session from here")
+            if self.market.minute() >= self.market.session_minutes():
                 return self._close(sess)
+            t = min(t, sess.day.n - 1)
+            fresh = self.market.freshness(sess.settings.ticker)
+            if fresh["stale"]:
+                return self._paused(sess, t, fresh["reason"])
             if t <= sess.last_t and sess.history and not force:
                 return sess.history[-1]
             S, src = self.market.last_price(sess.settings.ticker)
@@ -276,7 +303,8 @@ class Advisor:
             if u < 0 and not spec.allow_short and sess.q + u < 0:
                 raise RuntimeError("internal error: advice sells more shares than held")
             i = int(np.flatnonzero(adv.actions == u)[0]) if u in adv.actions else 0
-            minutes_to_next = max((t + 1) * sess.dt - self.market.minute(), 0.0)
+            next_at = (t + 1) * sess.dt if t + 1 < day.n else self.market.session_minutes()
+            minutes_to_next = max(next_at - self.market.minute(), 0.0)
             rec = {
                 "session_id": sid, "mode": sess.mode, "session": str(sess.session.date()), "ticker": sess.settings.ticker,
                 "minute": int(self.market.minute()), "t": t, "price": S, "price_source": src,
@@ -309,20 +337,26 @@ class Advisor:
             sess.history.append(rec)
             return rec
 
-    def _expired(self, sess: AdvisorSession) -> dict[str, Any]:
+    def _paused(self, sess: AdvisorSession, t: int, reason: str) -> dict[str, Any]:
+        """Live prices are stale: no advice on old prices. Nothing is logged; advice resumes with the data."""
+        S, src = self.market.last_price(sess.settings.ticker)
+        return {"session_id": sess.id, "label": "PAUSED", "action": 0, "shares": 0, "price": S, "price_source": src,
+                "q": sess.q, "budget_left": sess.b, "budget_max": sess.spec.B_max, "minute": int(self.market.minute()),
+                "t": t, "reason": f"{reason} Advice is paused until prices are current."}
+
+    def _expired(self, sess: AdvisorSession, reason: str | None = None) -> dict[str, Any]:
         """The market moved to another day: this session's policy and prices no longer match, so it stops advising."""
         sess.closed = True
         S = sess.history[-1]["price"] if sess.history else sess.S_open
         return {"session_id": sess.id, "label": "CLOSED", "action": 0, "shares": 0, "price": S,
                 "price_source": f"last advice on {sess.session.date()}", "q": sess.q, "budget_left": sess.b,
-                "budget_max": sess.spec.B_max, "minute": SESSION_MINUTES,
-                "reason": f"this session was for {sess.session.date()}; start a new one for the current day"}
+                "budget_max": sess.spec.B_max, "minute": nyse.session_minutes(sess.session),
+                "reason": reason or f"this session was for {sess.session.date()}; start a new one for the current day"}
 
     def _close(self, sess: AdvisorSession) -> dict[str, Any]:
         S, src = self.market.last_price(sess.settings.ticker)
         if not sess.closed:
-            if sess.mode == "replay" or self.market.minute() >= SESSION_MINUTES:
-                self.db.set_outcome(sess.id, S)
+            self.db.set_outcome(sess.id, S)
             sess.closed = True
         return {"session_id": sess.id, "label": "CLOSED", "action": 0, "shares": 0, "price": S,
                 "price_source": src, "q": sess.q, "budget_left": sess.b, "budget_max": sess.spec.B_max,
@@ -331,7 +365,7 @@ class Advisor:
     def summary(self, sid: str) -> dict[str, Any]:
         sess = self.sessions[sid]
         return {"session_id": sid, "settings": sess.settings.__dict__, "mode": sess.mode,
-                "session": str(sess.session.date()), "q": sess.q, "budget_left": sess.b,
+                "session": str(sess.session.date()), "closed": sess.closed, "q": sess.q, "budget_left": sess.b,
                 "budget_max": sess.spec.B_max, "half_spread_bp": sess.spec.costs.half_spread * 1e4,
                 "cap": sess.spec.cap, "history": sess.history[-200:]}
 

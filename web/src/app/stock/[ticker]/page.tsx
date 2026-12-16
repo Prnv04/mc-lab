@@ -1,9 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { EChartsOption } from "echarts";
-import { Bar, clock, Forecast, get, pct, Quote, usd, VixView } from "@/lib/api";
+import { Bar, clock, Forecast, get, pct, post, Quote, TickerState, usd, VixView } from "@/lib/api";
 import { stepVariances } from "@/lib/fan";
 import { useMarket } from "@/components/market-context";
 import { EChart } from "@/components/echart";
@@ -39,7 +40,9 @@ export default function StockPage() {
     if (apiDown) return;
     get<VixView>("/vix").then(setVix).catch(() => undefined);
   }, [apiDown, day]);
-  const [universe, setUniverse] = useState<string[]>([]);
+  const [universe, setUniverse] = useState<{ ready: string[]; all: string[] }>({ ready: [], all: [] });
+  const [tk, setTk] = useState<TickerState | null>(null);
+  const ready = tk?.ticker === ticker && tk.state === "ready";
   const [quote, setQuote] = useState<Quote | null>(null);
   const [bars, setBars] = useState<Bar[]>([]);
   const [session, setSession] = useState<string>("");
@@ -64,32 +67,70 @@ export default function StockPage() {
   // Refetch when the API comes back (the page may load while the API is still starting).
   useEffect(() => {
     if (apiDown) return;
-    get<{ with_intraday_data: string[] }>("/universe").then((u) => setUniverse(u.with_intraday_data)).catch(() => undefined);
-  }, [apiDown]);
+    get<{ with_intraday_data: string[]; sp500?: { symbols: string[] } }>("/universe")
+      .then((u) => setUniverse({ ready: u.with_intraday_data, all: Array.from(new Set([...u.with_intraday_data, ...(u.sp500?.symbols ?? [])])).sort() }))
+      .catch(() => undefined);
+  }, [apiDown, ready]);
+
+  // A stock outside the stored set is fetched the first time someone opens it.
+  useEffect(() => {
+    if (apiDown) return;
+    let stop = false;
+    let timer: ReturnType<typeof setTimeout>;
+    setTk(null);
+    setQuote(null);
+    setBars([]);
+    setEod(null);
+    setErr(null);
+    const check = async (add: boolean) => {
+      try {
+        let s = await get<TickerState>(`/universe/${ticker}`);
+        if (s.state === "available" && add && !s.detail) s = await post<TickerState>(`/universe/${ticker}/prepare`, {});
+        if (stop) return;
+        setTk(s);
+        if (s.state === "preparing") timer = setTimeout(() => check(false), 3000);
+      } catch (e) {
+        if (!stop) setErr(String((e as Error).message ?? e));
+      }
+    };
+    check(true);
+    return () => { stop = true; clearTimeout(timer); };
+  }, [ticker, apiDown]);
 
   useEffect(() => {
+    if (!ready) return;
     refresh();
     subscribe([ticker], []);
+    let minute = -1;
     return onMessage((m) => {
+      if (m.type === "reconnected") refresh();
       if (m.ticker !== ticker) return;
-      if (m.type === "tick") refresh();
+      if (m.type === "tick") {
+        // trades arrive every second: patch the price, and refetch the bars once a minute
+        const price = m.price as number;
+        setQuote((q) => q && { ...q, price, change: price - q.prev_close, change_pct: price / q.prev_close - 1, source: String(m.source), feed: undefined });
+        if (m.minute !== minute) refresh();
+        minute = m.minute as number;
+      }
       if (m.type === "forecast") setEod(m.forecast as Forecast);
     });
-  }, [ticker, refresh, subscribe, onMessage, day, apiDown]);
+  }, [ticker, ready, refresh, subscribe, onMessage, day, apiDown]);
 
   useEffect(() => {
+    if (!ready) return;
     get<Forecast>(`/forecast/${ticker}?horizon=eod&model=ensemble`).then(setEod).catch(() => undefined);
-  }, [ticker, day, apiDown]);
+  }, [ticker, ready, day, apiDown]);
 
   useEffect(() => {
     setFc(null);
+    if (!ready) return;
     get<Forecast>(`/forecast/${ticker}?horizon=${horizon}&model=${model}`)
       .then((f) => {
         setFc(f);
         setErr(null);
       })
       .catch((e) => setErr(String(e.message ?? e)));
-  }, [ticker, horizon, model, eod?.minute, day, apiDown]);
+  }, [ticker, ready, horizon, model, eod?.minute, day, apiDown]);
 
   const hist = useMemo<EChartsOption | null>(() => {
     if (!fc) return null;
@@ -146,15 +187,7 @@ export default function StockPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
         <div>
-          <label className="sr-only" htmlFor="tk">Ticker</label>
-          <select
-            id="tk"
-            value={ticker}
-            onChange={(e) => router.push(`/stock/${e.target.value}`)}
-            className="rounded-md border border-border bg-surface px-2 py-1 text-lg font-semibold"
-          >
-            {(universe.length ? universe : [ticker]).map((t) => <option key={t}>{t}</option>)}
-          </select>
+          <TickerPicker key={ticker} ticker={ticker} universe={universe} onPick={(t) => router.push(`/stock/${t}`)} />
         </div>
         {quote ? (
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -162,9 +195,9 @@ export default function StockPage() {
             <Change value={quote.change} pctValue={quote.change_pct} />
             <span className="text-xs text-muted">vs previous close {usd(quote.prev_close)} - {quote.source}</span>
           </div>
-        ) : (
+        ) : !tk || ready ? (
           <Skeleton className="h-9 w-72" />
-        )}
+        ) : null}
         <div className="ml-auto flex flex-wrap gap-2">
           <Tabs label="Forecast horizon" value={horizon} options={HORIZONS} onChange={setHorizon} />
           <label className="sr-only" htmlFor="model">Model</label>
@@ -175,12 +208,23 @@ export default function StockPage() {
       </div>
 
       {err && <ErrorNote text={err} />}
+      {quote?.feed?.stale && <div role="status" className="rounded-lg border border-gold/40 bg-gold/10 p-3 text-sm text-gold">{quote.feed.reason}</div>}
+      {tk && !ready && (
+        <Card>
+          {tk.state === "preparing" ? (
+            <p role="status" className="text-sm">Getting two years of {ticker} prices. This happens once per stock and takes about a minute.</p>
+          ) : (
+            <p className="text-sm">{tk.detail ?? `${ticker} is not ready.`} <Link className="text-accent hover:underline" href="/stock/SPY">Go to SPY</Link></p>
+          )}
+        </Card>
+      )}
+      {(!tk || ready) && <>
 
       <Card
         title={`Where ${ticker} may close today`}
         info="Line: today's 1-minute prices. Dashed lines: 5, 25, 50, 75 and 95% quantiles of the simulated price from now to the close (ensemble, zero drift). Rest-of-day variance = the day's open-to-close forecast times the usual share of variance still to come, adjusted by how volatile the day has been so far."
       >
-        {session ? <PriceChart bars={bars} fan={eod?.fan ?? null} session={session} /> : <Skeleton className="h-[380px]" />}
+        {session ? <PriceChart bars={bars} fan={eod?.fan ?? null} session={session} minutes={status?.session_minutes} /> : <Skeleton className="h-[380px]" />}
       </Card>
 
       {fc ? (
@@ -232,8 +276,8 @@ export default function StockPage() {
         </Card>
       )}
 
-      <YesterdayCard ticker={ticker} />
-      <OptionsCard ticker={ticker} />
+      {ready && <YesterdayCard ticker={ticker} />}
+      {ready && <OptionsCard ticker={ticker} />}
 
       {fc && fc.notes.length > 0 && (
         <ul className="space-y-1 text-xs text-muted">
@@ -241,6 +285,34 @@ export default function StockPage() {
           <li>Model weights: {Object.entries(fc.weights).map(([k, v]) => `${k} ${pct(v, 0)}`).join(", ")}</li>
         </ul>
       )}
+      </>}
     </div>
+  );
+}
+
+function TickerPicker({ ticker, universe, onPick }: { ticker: string; universe: { ready: string[]; all: string[] }; onPick: (t: string) => void }) {
+  const [text, setText] = useState(ticker);
+  const go = (v: string) => {
+    const t = v.trim().toUpperCase().replace(".", "-");
+    if (/^[A-Z]{1,5}(-[A-Z])?$/.test(t) && t !== ticker) onPick(t);
+    else setText(ticker);
+  };
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); go(text); }}>
+      <label className="mb-1 block text-xs text-muted" htmlFor="tk">Any S&P 500 stock</label>
+      <input id="tk" list="tickers" value={text} autoComplete="off" spellCheck={false}
+        onFocus={() => setText("")}
+        onBlur={() => setText((t) => t || ticker)}
+        onChange={(e) => {
+          const v = e.target.value.toUpperCase();
+          setText(v);
+          // picking from the list fires one change with the whole symbol; typing is confirmed with Enter
+          if (!(e.nativeEvent as InputEvent).inputType?.startsWith("insertText") && universe.all.includes(v)) go(v);
+        }}
+        className="w-32 rounded-md border border-border bg-surface px-2 py-1 text-lg font-semibold" />
+      <datalist id="tickers">
+        {universe.all.map((t) => <option key={t} value={t}>{universe.ready.includes(t) ? "ready" : "loads on first use"}</option>)}
+      </datalist>
+    </form>
   );
 }

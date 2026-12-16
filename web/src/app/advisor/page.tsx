@@ -50,7 +50,8 @@ export default function AdvisorPage() {
   const addRec = useCallback((r: Recommendation) => {
     setRecs((old) => {
       const list = old[r.session_id] ?? [];
-      if (list.length && list[list.length - 1].minute === r.minute && list[list.length - 1].label === r.label) return old;
+      const last = list[list.length - 1];
+      if (last && last.label === r.label && (last.minute === r.minute || r.label === "PAUSED")) return old;
       return { ...old, [r.session_id]: [...list, r] };
     });
   }, []);
@@ -99,6 +100,12 @@ export default function AdvisorPage() {
       </div>
 
       <ReplayDay onChanged={() => { setSessions([]); setRecs({}); }} />
+
+      {status?.mode === "live" && status.nyse && !status.nyse.open && (
+        <div role="status" className="rounded-lg border border-border bg-surface p-3 text-sm text-muted">
+          The market is closed, so there is nothing to advise on. Start a session after the next open.
+        </div>
+      )}
 
       <Card title="Holding and settings">
         <form onSubmit={start} className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
@@ -226,7 +233,7 @@ function HoldingCard({ summary, recs, setGlow }: { summary: AdvisorSummary; recs
   }, [bars, recs, ticker]);
 
   const pill = rec?.label ?? "HOLD";
-  const pillCls = pill === "BUY" ? "bg-up/20 text-up-soft border-up/50" : pill === "SELL" ? "bg-down/20 text-down-soft border-down/50" : "bg-surface-2 text-text border-border";
+  const pillCls = pill === "BUY" ? "bg-up/20 text-up-soft border-up/50" : pill === "SELL" ? "bg-down/20 text-down-soft border-down/50" : pill === "PAUSED" ? "bg-gold/10 text-gold border-gold/40" : "bg-surface-2 text-text border-border";
 
   return (
     <section className="card p-5" aria-label={`Advice for ${ticker}`}>
@@ -273,7 +280,7 @@ function HoldingCard({ summary, recs, setGlow }: { summary: AdvisorSummary; recs
           <dl className="num grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
             <dt className="text-muted">Shares (after advice)</dt><dd className="text-right">{qNow}</dd>
             <dt className="text-muted">Next update</dt>
-            <dd className="text-right">{rec?.label === "CLOSED" ? "session over" : secs == null ? "paused" : `in ${secs}s (${nextMin.toFixed(1)} min of session)`}</dd>
+            <dd className="text-right">{rec?.label === "CLOSED" ? "session over" : rec?.label === "PAUSED" ? "when prices are current" : secs == null ? "paused" : `in ${secs}s (${nextMin.toFixed(1)} min of session)`}</dd>
             <dt className="text-muted">Advice at</dt><dd className="text-right">{rec ? clock(rec.minute) : "-"} ({summary.mode})</dd>
             <dt className="text-muted">Price used</dt><dd className="text-right">{rec ? usd(rec.price) : "-"}</dd>
             <dt className="text-muted">Half-spread estimate</dt><dd className="text-right">{summary.half_spread_bp.toFixed(2)} bp</dd>
@@ -303,7 +310,7 @@ function HoldingCard({ summary, recs, setGlow }: { summary: AdvisorSummary; recs
               </tbody>
             </table>
           </div>
-          <OutlookChart sessionId={summary.session_id} stamp={rec ? rec.minute : undefined} closed={rec?.label === "CLOSED"} />
+          <OutlookChart sessionId={summary.session_id} stamp={rec ? rec.minute : undefined} closed={rec?.label === "CLOSED" || rec?.label === "PAUSED"} />
         </div>
       </div>
     </section>

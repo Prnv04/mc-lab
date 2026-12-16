@@ -13,10 +13,11 @@ const FAN_STYLE: Record<string, { color: string; width: 1 | 2; style: 0 | 2 }> =
 };
 
 /** Today's 1-minute prices (TradingView lightweight-charts) with the Monte Carlo fan to the close. */
-export function PriceChart({ bars, fan, session, height = 380 }: {
+export function PriceChart({ bars, fan, session, minutes = 390, height = 380 }: {
   bars: Bar[];
   fan: FanPoint[] | null;
   session: string;
+  minutes?: number;
   height?: number;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -91,7 +92,8 @@ export function PriceChart({ bars, fan, session, height = 380 }: {
       const uniq = pts.filter((p, i) => i === 0 || p.time > pts[i - 1].time);
       a.fan[k].setData(uniq);
     }
-    a.chart.timeScale().setVisibleRange({ from: toTime(0), to: toTime(390) });
+    if (!bars.length && !fan?.length) return; // the time scale needs at least one point
+    a.chart.timeScale().setVisibleRange({ from: toTime(0), to: toTime(minutes) });
   }
 
   return (

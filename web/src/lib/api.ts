@@ -62,8 +62,14 @@ export type Status = {
   minute: number;
   data_delay: string;
   replay?: { speed: number; paused: boolean; label: string };
-  nyse?: { open: boolean; next_open: string | null; close: string | null; now: string };
+  nyse?: { open: boolean; next_open: string | null; close: string | null; now: string; half_day?: boolean };
+  session_minutes: number; // 390, or 210 on a half day
+  feed?: Freshness & { stream: boolean }; // live mode only
+  history?: { behind: number; updating: boolean };
 };
+
+export type Freshness = { stale: boolean; age_s: number | null; reason: string | null };
+export type TickerState = { ticker: string; state: "ready" | "preparing" | "available" | "unknown"; detail?: string };
 
 export type Quote = {
   ticker: string;
@@ -77,6 +83,7 @@ export type Quote = {
   change: number;
   change_pct: number;
   half_spread_bp_est: number;
+  feed?: Freshness;
 };
 
 export type Bar = { minute: number; open: number; high: number; low: number; close: number; volume: number };
@@ -112,7 +119,7 @@ export type Candidate = { u: number; gain: number; lo: number; hi: number; se: n
 
 export type Recommendation = {
   session_id: string;
-  label: "BUY" | "SELL" | "HOLD" | "CLOSED";
+  label: "BUY" | "SELL" | "HOLD" | "CLOSED" | "PAUSED";
   action: number;
   shares: number;
   minute: number;
@@ -193,9 +200,9 @@ export function clock(minute: number): string {
 
 export type MarketRow = {
   symbol: string; name: string; sector: string; close: number; change_pct: number; dollar_volume: number;
-  vol_annual: number; p_up: number; lo90: number; hi90: number;
+  vol_annual: number; p_up: number; lo90: number; hi90: number; live?: boolean;
 };
-export type MarketView = { index: string; asof: string; rows: MarketRow[]; size_by: string; model: string };
+export type MarketView = { index: string; asof: string; live_at?: string; rows: MarketRow[]; size_by: string; model: string };
 export type VixView = {
   asof: string; vix9d: number | null; vix: number; vix3m: number | null; regime: "calm" | "normal" | "stressed";
   percentile_1y: number; inverted: boolean; implied_daily_move: number; history: { date: string; vix: number }[];

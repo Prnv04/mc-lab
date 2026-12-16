@@ -23,6 +23,19 @@ CREATE TABLE IF NOT EXISTS recommendations (
   close_price REAL, realized_gain REAL
 );
 CREATE INDEX IF NOT EXISTS rec_session ON recommendations(session_id);
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL, password TEXT NOT NULL,
+  admin INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, created REAL
+);
+CREATE TABLE IF NOT EXISTS invites (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, code_hash TEXT UNIQUE NOT NULL, admin INTEGER NOT NULL DEFAULT 0,
+  created_by INTEGER, expires REAL, used_by INTEGER
+);
+CREATE TABLE IF NOT EXISTS logins (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires REAL);
+CREATE TABLE IF NOT EXISTS prefs (user_id INTEGER PRIMARY KEY, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS holdings (
+  user_id INTEGER NOT NULL, ticker TEXT NOT NULL, data TEXT NOT NULL, updated REAL, PRIMARY KEY (user_id, ticker)
+);
 """
 
 
@@ -31,16 +44,40 @@ class DB:
         self.file = str(file)
         if self.file != ":memory:":
             Path(self.file).parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(self.file, check_same_thread=False)
+        self.conn = sqlite3.connect(self.file, check_same_thread=False, timeout=15)
+        if self.file != ":memory:":
+            self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.row_factory = sqlite3.Row
         self.lock = threading.Lock()
         with self.lock:
             self.conn.executescript(SCHEMA)
+            if "user_id" not in {r["name"] for r in self.conn.execute("PRAGMA table_info(sessions)")}:
+                self.conn.execute("ALTER TABLE sessions ADD COLUMN user_id INTEGER NOT NULL DEFAULT 0")
+                self.conn.commit()
 
-    def add_session(self, sid: str, created: str, mode: str, session: str, ticker: str, settings: dict) -> None:
+    def run(self, sql: str, args: tuple = ()) -> int:
         with self.lock, self.conn:
-            self.conn.execute("INSERT INTO sessions VALUES (?,?,?,?,?,?)",
-                              (sid, created, mode, session, ticker, json.dumps(settings)))
+            return self.conn.execute(sql, args).rowcount
+
+    def one(self, sql: str, args: tuple = ()) -> dict[str, Any] | None:
+        with self.lock:
+            r = self.conn.execute(sql, args).fetchone()
+        return None if r is None else dict(r)
+
+    def all(self, sql: str, args: tuple = ()) -> list[dict[str, Any]]:
+        with self.lock:
+            return [dict(r) for r in self.conn.execute(sql, args).fetchall()]
+
+    def ping(self) -> None:
+        with self.lock:
+            self.conn.execute("SELECT 1 FROM sessions LIMIT 1").fetchone()
+
+    def add_session(self, sid: str, created: str, mode: str, session: str, ticker: str, settings: dict,
+                    user_id: int = 0) -> None:
+        with self.lock, self.conn:
+            self.conn.execute("INSERT INTO sessions (id, created, mode, session, ticker, settings, user_id) "
+                              "VALUES (?,?,?,?,?,?,?)",
+                              (sid, created, mode, session, ticker, json.dumps(settings), user_id))
 
     def add_recommendation(self, row: dict[str, Any]) -> int:
         row = dict(row)
@@ -58,6 +95,13 @@ class DB:
                 "UPDATE recommendations SET close_price = ?, realized_gain = action * (? - price) - cost "
                 "WHERE session_id = ? AND close_price IS NULL", (close_price, close_price, session_id))
             return cur.rowcount
+
+    def open_outcomes(self, before: str) -> list[dict]:
+        """Live sessions before ``before`` whose advice has no outcome yet (the server was down at the close)."""
+        with self.lock:
+            rows = self.conn.execute("SELECT DISTINCT session_id, session, ticker FROM recommendations WHERE "
+                                     "close_price IS NULL AND mode = 'live' AND session < ?", (before,)).fetchall()
+        return [dict(r) for r in rows]
 
     def recommendations(self, session_id: str | None = None, limit: int = 500) -> list[dict]:
         q = "SELECT * FROM recommendations"

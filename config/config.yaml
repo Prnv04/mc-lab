@@ -47,3 +47,6 @@ advisor:
   half_spread_default: 2.0e-4
   impact_eta: 0.1
   fee_per_share: 0.0
+  # 13:00 closes, measured on 4 half days (results/phase8/half_days.json): small sample
+  half_day_variance_share: 0.36
+  half_day_volume_share: 0.52

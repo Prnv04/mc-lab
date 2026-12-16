@@ -1,0 +1,41 @@
+{
+  "n_days": 4,
+  "n_rows": 24,
+  "by_day": [
+    {
+      "date": "2025-07-03",
+      "rv_share": 0.5306,
+      "volume_share": 0.7297,
+      "first_half_share": 0.7302
+    },
+    {
+      "date": "2025-11-28",
+      "rv_share": 0.2031,
+      "volume_share": 0.4714,
+      "first_half_share": 0.7133
+    },
+    {
+      "date": "2025-12-24",
+      "rv_share": 0.1947,
+      "volume_share": 0.3796,
+      "first_half_share": 0.706
+    },
+    {
+      "date": "2026-11-27",
+      "rv_share": 0.5086,
+      "volume_share": 0.4917,
+      "first_half_share": 0.6984
+    }
+  ],
+  "mean": {
+    "rv_share": 0.3593,
+    "volume_share": 0.5181,
+    "first_half_share": 0.712
+  },
+  "std_across_days": {
+    "rv_share": 0.1854,
+    "volume_share": 0.1493,
+    "first_half_share": 0.0136
+  },
+  "time_share": 0.5385
+}

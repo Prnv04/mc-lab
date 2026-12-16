@@ -28,6 +28,14 @@ def _history(symbol: str, **kw: object) -> pd.DataFrame:
     return df
 
 
+def completed_only(df: pd.DataFrame, now: pd.Timestamp | None = None) -> pd.DataFrame:
+    """Drop today's row until 16:15 New York: during the session Yahoo returns a partial day."""
+    now = now or pd.Timestamp.now(tz="America/New_York")
+    today = now.tz_localize(None).normalize()
+    done = now >= now.normalize() + pd.Timedelta(hours=16, minutes=15)
+    return df[(df["date"] < today) | ((df["date"] == today) & done)]
+
+
 def daily(symbol: str, start: str, end: str | None = None) -> pd.DataFrame:
     """Split/dividend adjusted daily OHLCV with a naive ``date`` column."""
     df = _history(symbol, start=start, end=end, interval="1d")
@@ -37,7 +45,7 @@ def daily(symbol: str, start: str, end: str | None = None) -> pd.DataFrame:
     df.columns = [str(c).lower() for c in df.columns]
     df["date"] = pd.to_datetime(df["date"]).dt.tz_localize(None).dt.normalize().astype("datetime64[ns]")
     df.insert(0, "symbol", symbol)
-    return df[["symbol", "date", "open", "high", "low", "close", "volume"]]
+    return completed_only(df[["symbol", "date", "open", "high", "low", "close", "volume"]]).reset_index(drop=True)
 
 
 def vix_family(start: str, end: str | None = None) -> pd.DataFrame:
