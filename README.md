@@ -44,7 +44,7 @@ Next.js (App Router, TypeScript, Tailwind v4) in `web/`, talking to the API abov
 - Market: S&P 100 heatmap, VIX level and term structure, P(up) and 90% range per stock. Uses completed sessions only.
 - Stock: fan chart, P(up), range, VaR/ES, simulated paths, histogram, the previous session's forecast against what happened, and option prices (Monte Carlo, Black-Scholes, market). Simulation error and model uncertainty are shown separately.
 - VR Lab: equal-cost race of the variance-reduction methods, streamed.
-- Advisor: BUY/SELL/HOLD with the risk-adjusted gain over holding and its 90% interval, budget gauge, simulated P&L to the close (follow the advice vs hold), and a picker for the day to replay.
+- Advisor: BUY/SELL/HOLD with the risk-adjusted gain of the plan over holding to the close and its 90% interval, budget gauge, simulated P&L to the close (follow the advice vs hold), and a picker for the day to replay.
 - Accuracy: measured forecast and advisor results. Methodology: the method and its limits. Settings: advisor defaults, password, and (for administrators) invites.
 
 The app only advises; it never places orders.
@@ -66,7 +66,7 @@ MCLAB_MODE=live MCLAB_DATA_DIR=data/live python -m mclab.api   # today's IEX pri
 | `GET /status`, `GET /universe`, `GET /quote/{ticker}` | mode, replay clock, NYSE open/next open; symbols; last price and day change |
 | `GET /forecast/{ticker}?horizon=eod\|1d\|1w\|1m&model=ensemble&n=8192` | price quantiles, fan chart to the horizon, terminal histogram, P(up), VaR/ES, `numerical_se` and `model_spread` separately |
 | `POST /lab/run` | VR race at equal paths, one JSON line per replication (running mean, standard error, time, gain) |
-| `POST /advisor/session`, `GET /advisor/{id}/recommendation`, `GET /advisor/{id}/log` | advisor session (holdings, max buy budget, interval, end-of-day mode, risk); BUY/SELL/HOLD with the risk-adjusted gain over holding (not expected profit) and its 90% CI; the logged record |
+| `POST /advisor/session`, `GET /advisor/{id}/recommendation`, `GET /advisor/{id}/log` | advisor session (holdings, max buy budget, interval, end-of-day mode, risk); BUY/SELL/HOLD with the risk-adjusted gain of the plan over holding to the close (`day_gain`) and of this trade over waiting (`gain`), neither an expected profit, each with its 90% CI; the logged record |
 | `GET /market?index=sp100\|sp500`, `GET /vix`, `GET /options/{ticker}?expiry=&kind=call\|put` | index overview (live prices in live mode) and VIX view; model vs market option prices at the stored snapshot date |
 | `GET /forecast/{ticker}/yesterday`, `GET /advisor/{id}/outlook`, `GET /settings/status` | previous session's forecast vs the real path; simulated P&L to the close, follow vs hold; data mode and whether keys are set (never the keys) |
 | `GET /accuracy` | E4 forecast accuracy, E7 backtest, the paper-trading record, data freshness |

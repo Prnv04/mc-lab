@@ -121,7 +121,7 @@ def rollout_check(spec: Spec, day, dp, f, n_states: int, env: str, seed: int = 7
         st = State(t, np.array([S]), np.array([q]), np.array([b]), day.S0, np.zeros(1))
         Qd = dp.q_values(t, st.S, st.q, st.b)[0]
         best = Qd.max()
-        adv = advise(spec, day, st, f.policy, n_paths=1024, n_rep=8, seed=k)
+        adv = advise(spec, day, st, f.policy, n_paths=1024, n_rep=8, seed=k, gate="step")
         a_f = int(f.actions[dp_solver.greedy(f.q_values(t, st.S, st.q, st.b), f.actions)[0]])
         a_dp = int(dp.actions[dp_solver.greedy(Qd[None, :], dp.actions)[0]])
         idx = {int(a): i for i, a in enumerate(dp.actions)}

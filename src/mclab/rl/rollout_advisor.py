@@ -8,14 +8,25 @@ in ``n_rep`` independent randomizations that give a valid confidence interval,
 and the realized P&L is replaced by its conditional mean (a martingale control
 variate that leaves every policy's expected value unchanged).
 
-A trade is recommended only if its lower 90% confidence bound over HOLD is above
-0 and its estimated gain is above ``min_gain`` dollars; otherwise the advice is
-HOLD.
+Two comparisons decide (``gate="day"``, the live rule):
+
+- step gain, ``Q(s, u) - Q(s, 0)``: trading ``u`` now against waiting one interval
+  and then following the base policy. Its lower 90% bound must be above 0. This
+  picks the trade.
+- day gain, ``Q(s, u) - J_hold(s)``: the whole plan (``u`` now, then the base
+  policy) against never trading again before the close. Its lower 90% bound must
+  be above 0 and its estimate above ``min_gain`` dollars. This decides whether
+  acting is worth it at all.
+
+``gate="step"`` is the earlier rule, with ``min_gain`` applied to the step gain. A
+plan made of several small trades rarely gains ``min_gain`` from any single one, so
+that rule blocks most of it (E7 reports both). It is kept for Phase 4's results.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
 import numpy as np
 from scipy import stats
@@ -35,6 +46,9 @@ class Advice:
     q_hold: float
     numerical_se: np.ndarray
     reason: str
+    day_gain: np.ndarray | None = None  # estimated Q(s, u) - value of holding to the close
+    day_lo: np.ndarray | None = None
+    day_hi: np.ndarray | None = None
 
     def table(self) -> list[dict]:
         return [{"u": int(a), "gain": float(g), "lo": float(lo), "hi": float(hi), "se": float(s)}
@@ -52,8 +66,21 @@ def crn_normals(n_paths: int, n_dims: int, n_rep: int, seed: int) -> list[np.nda
     return out
 
 
+def choose(gain: np.ndarray, lo: np.ndarray, day_gain: np.ndarray, day_lo: np.ndarray, min_gain: float,
+           gate: Literal["day", "step"] = "day") -> int:
+    """Index of the recommended candidate; 0 is HOLD. Shared by the live advisor and the E7 backtest."""
+    good = (lo > 0) & ((gain > min_gain) if gate == "step" else (day_lo > 0) & (day_gain > min_gain))
+    good[0] = False
+    return int(np.argmax(np.where(good, gain, -np.inf))) if good.any() else 0
+
+
+def _never(st: State, spec: Spec, day: Day) -> np.ndarray:
+    return np.zeros_like(st.q)
+
+
 def advise(spec: Spec, day: Day, st: State, base_policy: Policy, n_paths: int = 2048, n_rep: int = 8,
-           level: float = 0.90, min_gain: float = 1.0, seed: int = 0, reward: str = "expected") -> Advice:
+           level: float = 0.90, min_gain: float = 1.0, seed: int = 0, reward: str = "expected",
+           gate: Literal["day", "step"] = "day") -> Advice:
     """Advice at a single state ``st`` (arrays of length 1)."""
     grid = action_grid(spec)
     ok = feasible(spec, grid, st.q, st.b, st.S, day.volume[st.t])[0]
@@ -61,6 +88,7 @@ def advise(spec: Spec, day: Day, st: State, base_policy: Policy, n_paths: int = 
     A = len(cands)
     rem = day.n - st.t
     diffs = np.empty((n_rep, A))
+    days = np.empty((n_rep, A))
     q0s = np.empty(n_rep)
     for r, z in enumerate(crn_normals(n_paths, rem, n_rep, seed)):
         P = z.shape[0]
@@ -71,17 +99,30 @@ def advise(spec: Spec, day: Day, st: State, base_policy: Policy, n_paths: int = 
         vals = out["reward"].reshape(A, P).mean(axis=1)
         diffs[r] = vals - vals[0]  # cands[0] is HOLD (grid sorted by |u|)
         q0s[r] = vals[0]
+        one = State(st.t, np.repeat(st.S, P), np.repeat(st.q, P), np.repeat(st.b, P), st.S_open, np.zeros(P))
+        days[r] = vals - simulate(spec, day, _never, z, st=one, reward=reward)["reward"].mean()  # same paths
     gain = diffs.mean(axis=0)
     se = diffs.std(axis=0, ddof=1) / np.sqrt(n_rep)
     tq = stats.t.ppf(0.5 + level / 2, n_rep - 1)
     lo, hi = gain - tq * se, gain + tq * se
-    good = (lo > 0) & (gain > min_gain)
-    if good.any():
-        i = int(np.argmax(np.where(good, gain, -np.inf)))
-        ci = ("simulation error < 0.01 USD" if hi[i] - lo[i] < 0.01
-              else f"{int(level * 100)}% CI [{lo[i]:.2f}, {hi[i]:.2f}]")
-        reason = f"risk-adjusted gain {gain[i]:.2f} USD over HOLD, {ci}"
+    day_gain = days.mean(axis=0)
+    day_se = days.std(axis=0, ddof=1) / np.sqrt(n_rep)
+    day_lo, day_hi = day_gain - tq * day_se, day_gain + tq * day_se
+    i = choose(gain, lo, day_gain, day_lo, min_gain, gate)
+    best = float(day_gain.max())
+    if i:
+        g, g_lo, g_hi = (gain, lo, hi) if gate == "step" else (day_gain, day_lo, day_hi)
+        ci = ("simulation error < 0.01 USD" if g_hi[i] - g_lo[i] < 0.01
+              else f"{int(level * 100)}% CI [{g_lo[i]:.2f}, {g_hi[i]:.2f}]")
+        reason = (f"risk-adjusted gain {g[i]:.2f} USD over HOLD, {ci}" if gate == "step" else
+                  f"trading now and following the plan is worth {g[i]:.2f} USD more than holding to the close "
+                  f"(risk-adjusted, {ci})")
+    elif gate == "step" or best < 0.01:
+        reason = "no trade beats HOLD significantly" if gate == "step" else "no trade left today is worth its cost"
+    elif best <= min_gain:
+        reason = (f"trading for the rest of the day would be worth only {best:.2f} USD over holding, "
+                  f"below the {min_gain:.2f} USD minimum")
     else:
-        i = 0
-        reason = "no trade beats HOLD significantly"
-    return Advice(int(cands[i]), cands, gain, lo, hi, float(q0s.mean()), se, reason)
+        reason = (f"waiting is the best move for this interval; the plan may trade later "
+                  f"(worth {best:.2f} USD over holding to the close)")
+    return Advice(int(cands[i]), cands, gain, lo, hi, float(q0s.mean()), se, reason, day_gain, day_lo, day_hi)

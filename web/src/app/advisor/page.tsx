@@ -117,8 +117,8 @@ export default function AdvisorPage() {
         <h1 className="text-2xl font-semibold tracking-tight">Advisor</h1>
         <p className="mt-1 max-w-3xl text-sm text-muted">
           Suggestions only: nothing is ever sent to a broker. Each interval the advisor compares every allowed trade
-          with holding on the same simulated paths and suggests a trade only if its 90% lower bound beats holding by
-          more than $1, counting both costs and risk. Suggested buys never exceed your max buy budget, costs included. The session assumes you
+          on the same simulated paths. It suggests one only if trading now beats waiting, and if the plan for the rest
+          of the day beats holding to the close by more than $1, counting both costs and risk. The plan often sells in several small steps. Suggested buys never exceed your max buy budget, costs included. The session assumes you
           follow the advice (paper trading).
           {status?.mode === "replay" && " Replay Mode: the day is replayed from stored 1-minute bars; use the controls at the top to change speed."}
         </p>
@@ -248,21 +248,27 @@ function HoldingCard({ summary, recs, setGlow, onStop }: { summary: AdvisorSumma
 
   const timeline = useMemo<EChartsOption | null>(() => {
     if (!bars.length) return null;
-    const marks = recs.filter((r) => r.label === "BUY" || r.label === "SELL").map((r) => ({
+    const trades = recs.filter((r) => r.label === "BUY" || r.label === "SELL");
+    const marks = trades.map((r, i) => ({
       name: r.label,
       coord: [clock(r.minute), r.price],
       value: `${r.label} ${r.shares}`,
+      symbolRotate: r.label === "BUY" ? 0 : 180,
+      symbolOffset: [0, r.label === "BUY" ? 9 : -9],
       itemStyle: { color: r.label === "BUY" ? "#16a34a" : "#dc2626" },
+      // the plan can trade every few minutes, so only the latest trade is named; the table lists them all
+      label: { show: i === trades.length - 1, position: r.label === "BUY" ? "bottom" as const : "top" as const },
     }));
     const holds = recs.filter((r) => r.label === "HOLD").map((r) => [clock(r.minute), r.price]);
     return {
       legend: { show: false },
+      grid: { left: 56, right: 44, top: 30, bottom: 36 },
       xAxis: { type: "category", data: bars.map((b) => clock(b.minute + 1)), boundaryGap: false, axisLabel: { interval: 59 } },
       yAxis: { type: "value", scale: true },
       series: [
         {
           type: "line", data: bars.map((b) => b.close), symbol: "none", lineStyle: { color: "#e6edf3", width: 1.5 }, name: ticker,
-          markPoint: { symbol: "pin", symbolSize: 42, label: { fontSize: 9, color: "#fff" }, data: marks },
+          markPoint: { symbol: "triangle", symbolSize: 10, label: { fontSize: 11, color: "#e6edf3" }, data: marks },
         },
         { type: "scatter", data: holds, symbolSize: 5, itemStyle: { color: "#8b98a5" }, name: "HOLD" },
       ],
@@ -288,13 +294,14 @@ function HoldingCard({ summary, recs, setGlow, onStop }: { summary: AdvisorSumma
                 className={`num rounded-2xl border px-5 py-4 text-center text-4xl font-bold tracking-wide ${pillCls}`} aria-live="polite">
                 {pill === "BUY" ? `BUY ${rec.shares}` : pill === "SELL" ? `SELL ${rec.shares}` : pill}
               </motion.div>
-              {rec.gain != null && (
+              {rec.day_gain != null && (
                 <div className="text-sm">
-                  <div className="flex items-center gap-2 text-xs text-muted">Risk-adjusted gain vs holding<Info text="The value of lower end-of-day risk, in dollars at your risk setting, minus trading costs. It is not expected profit: with no view on direction, selling costs a little on average and narrows the range of outcomes." /></div>
+                  <div className="flex items-center gap-2 text-xs text-muted">Plan vs holding to the close, risk-adjusted<Info text="Trading now and then following the plan, against never trading again today. The value of lower end-of-day risk, in dollars at your risk setting, minus trading costs. It is not expected profit: with no view on direction, selling costs a little on average and narrows the range of outcomes." /></div>
                   <div className="num text-lg">
-                    {signed(rec.gain, 2, " USD")}{" "}
-                    <span className="text-sm text-muted">{ciText(rec.gain_lo, rec.gain_hi)}</span>
+                    {signed(rec.day_gain, 2, " USD")}{" "}
+                    <span className="text-sm text-muted">{ciText(rec.day_gain_lo, rec.day_gain_hi)}</span>
                   </div>
+                  {!!rec.shares && rec.gain != null && <div className="num text-xs text-muted">This trade alone, vs waiting {dt} min: {signed(rec.gain, 2, " USD")}</div>}
                   <div className="text-xs text-muted">Not expected profit. The interval covers simulation error only, not model error (volatility, costs).</div>
                 </div>
               )}
@@ -330,9 +337,9 @@ function HoldingCard({ summary, recs, setGlow, onStop }: { summary: AdvisorSumma
           <h3 className="mb-2 text-sm text-muted">Suggestions against the price</h3>
           {timeline ? <EChart option={timeline} height={300} label={`Price of ${ticker} today with the advisor's buy and sell suggestions marked`} /> : <Skeleton className="h-[300px]" />}
           <div className="mt-3 max-h-48 overflow-auto">
-            <table className="num w-full text-xs">
+            <table className="num w-full text-xs [&_td]:pr-3 [&_th]:pr-3">
               <thead className="sticky top-0 bg-surface text-muted">
-                <tr className="text-left"><th className="py-1 font-normal">Time</th><th className="font-normal">Advice</th><th className="font-normal">Price</th><th className="font-normal">Risk-adjusted gain (90% CI)</th><th className="font-normal">Budget left</th></tr>
+                <tr className="text-left"><th className="py-1 font-normal">Time</th><th className="font-normal">Advice</th><th className="font-normal">Price</th><th className="font-normal">Plan vs holding (90% CI)</th><th className="font-normal">Budget left</th></tr>
               </thead>
               <tbody>
                 {[...recs].reverse().map((r, i) => (
@@ -340,7 +347,7 @@ function HoldingCard({ summary, recs, setGlow, onStop }: { summary: AdvisorSumma
                     <td className="py-1">{clock(r.minute)}</td>
                     <td className={r.label === "BUY" ? "text-up-soft" : r.label === "SELL" ? "text-down-soft" : "text-muted"}>{r.label}{r.shares ? ` ${r.shares}` : ""}</td>
                     <td>{usd(r.price)}</td>
-                    <td>{r.gain != null ? `${signed(r.gain, 2)} ${ciText(r.gain_lo, r.gain_hi, true)}` : "-"}</td>
+                    <td>{r.day_gain != null ? `${signed(r.day_gain, 2)} ${ciText(r.day_gain_lo, r.day_gain_hi, true)}` : "-"}</td>
                     <td>{usd(r.budget_left_after ?? r.budget_left, 0)}</td>
                   </tr>
                 ))}

@@ -92,7 +92,7 @@ export default function LabPage() {
     if (last?.exact != null)
       series.push({ name: "exact", type: "line", data: rows.map(() => last.exact), symbol: "none", lineStyle: { color: "#fbbf24", type: "dashed", width: 1 } });
     return {
-      legend: { data: [...names, ...(last?.exact != null ? ["exact"] : [])] },
+      legend: { data: [...names, ...(last?.exact != null ? ["exact"] : [])], formatter: (n) => METHODS[n]?.name ?? n },
       xAxis: { type: "category", name: "replications", nameLocation: "middle", nameGap: 24, data: rows.map((r) => r.replication) },
       yAxis: { type: "value", scale: true },
       tooltip: { trigger: "axis", valueFormatter: (v) => Number(v).toPrecision(6) },
@@ -111,9 +111,9 @@ export default function LabPage() {
     const step = (hi - lo) / nb || 1;
     const mids = Array.from({ length: nb }, (_, i) => lo + (i + 0.5) * step);
     return {
-      legend: { data: Object.keys(vals) },
+      legend: { data: Object.keys(vals), formatter: (n) => METHODS[n]?.name ?? n },
       xAxis: { type: "category", data: mids.map((m) => m.toPrecision(5)), axisLabel: { interval: 5 } },
-      yAxis: { type: "value", name: "replications" },
+      yAxis: { type: "value", name: "replications", nameLocation: "middle", nameGap: 34 },
       series: Object.entries(vals).map(([m, v], k) => {
         const counts = new Array(nb).fill(0);
         v.forEach((x) => counts[Math.min(nb - 1, Math.floor((x - lo) / step))]++);
@@ -191,7 +191,7 @@ export default function LabPage() {
       {last && (
         <Card title="Efficiency" info="var ratio: Var(plain) / Var(method) at equal paths. Gain: the same, also dividing by compute time: (Var t) of plain / (Var t) of the method.">
           <div className="overflow-x-auto">
-            <table className="num w-full text-sm">
+            <table className="num w-full text-sm [&_td]:pr-4 [&_td]:whitespace-nowrap [&_th]:pr-4">
               <thead className="text-xs text-muted">
                 <tr className="border-b border-border text-left">
                   <th className="py-2 font-normal">Method</th>

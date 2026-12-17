@@ -51,8 +51,9 @@ function withTheme(o: EChartsOption): EChartsOption {
     animation: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
     animationDuration: 400,
     grid: { left: 56, right: 20, top: 30, bottom: 36 },
-    legend: { textStyle: { color: "#8b98a5" }, top: 0 },
     ...o,
+    // merged, not replaced: a chart that only lists its series would otherwise lose the position (echarts puts it at the bottom, on the axis)
+    legend: { type: "scroll", top: 0, textStyle: { color: "#8b98a5" }, pageTextStyle: { color: "#8b98a5" }, ...(o.legend as object | undefined) },
     tooltip: { ...TOOLTIP, ...(o.tooltip as object | undefined) },
     xAxis: ax(o.xAxis) as EChartsOption["xAxis"],
     yAxis: ax(o.yAxis) as EChartsOption["yAxis"],

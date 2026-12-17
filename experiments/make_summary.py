@@ -100,7 +100,11 @@ def key_results() -> list[str]:
     e7 = load("E7/acceptance.json")
     if e7:
         a, h = e7["advisor_dp_har"], e7["hold"]
-        out.append(f"E7: advisor vs hold on real held-out days: mean P&L {a['mean_pnl']:.1f} vs {h['mean_pnl']:.1f} "
+        if "advisor_live" in e7:
+            out.append(f"E7, the live app's rule: P&L std ratio {e7['advisor_live']['std_ratio_vs_hold']:.3f} of holding at "
+                       f"{e7['advisor_live']['mean_cost']:.2f} USD per ticker-day; the app's earlier per-trade 1 USD rule "
+                       f"reached only {e7['advisor_step_rule']['std_ratio_vs_hold']:.3f}.")
+        out.append(f"E7: the full plan (DP policy) vs hold on real held-out days: mean P&L {a['mean_pnl']:.1f} vs {h['mean_pnl']:.1f} "
                    f"USD (difference {a['diff_vs_hold']:.1f}, 95% CI [{a['diff_ci_lo']:.1f}, {a['diff_ci_hi']:.1f}]), "
                    f"P&L std ratio {a['std_ratio_vs_hold']:.3f} [{a['std_ratio_ci_lo']:.3f}, "
                    f"{a['std_ratio_ci_hi']:.3f}]. The mean difference reflects the window's negative drift "

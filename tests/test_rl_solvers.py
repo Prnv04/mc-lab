@@ -46,6 +46,24 @@ def test_zero_drift_never_buys(zero):
     assert np.all(adv.gain[adv.actions > 0] < 0)
 
 
+def test_day_gate_follows_small_steps(zero):
+    """Each step of the plan is worth little, but the plan as a whole beats holding: the live rule acts on it."""
+    spec, day, sol = zero
+    st = State(0, np.array([100.0]), np.array([spec.q0]), np.array([float(spec.B_max)]), 100.0, np.zeros(1))
+    kw = dict(n_paths=512, n_rep=8)
+    a = advise(spec, day, st, sol.policy, min_gain=0.0, **kw)
+    plan = sol.value(0, 100.0, spec.q0, spec.B_max)
+    hold = -spec.lam * (spec.q0 * 100.0) ** 2 * (day.var * np.cumprod(np.r_[1.0, 1.0 + day.var[:-1]])).sum()
+    i = int(np.argmax(a.day_gain))
+    assert a.day_gain[i] == pytest.approx(plan - hold, rel=0.02)  # the exact DP value over the exact hold value
+    assert a.u < 0 and a.gain[i] < a.day_gain[i]
+    between = (a.gain[i] + a.day_gain[i]) / 2  # larger than the step gain, smaller than the day gain
+    assert advise(spec, day, st, sol.policy, min_gain=between, **kw).u == a.u
+    assert advise(spec, day, st, sol.policy, min_gain=between, gate="step", **kw).u == 0
+    stop = advise(spec, day, st, sol.policy, min_gain=2 * a.day_gain[i], **kw)  # not worth acting on at all
+    assert stop.u == 0 and "minimum" in stop.reason
+
+
 def test_no_risk_aversion_means_hold():
     spec, day = small(gamma=0.0)
     sol = dp_solver.solve(spec, day)

@@ -104,7 +104,14 @@
 - `start.cmd` builds the production website, waits for both programs, and says so if an older copy still runs; tested (35 s to ready in live mode).
 - Not tested: a real server with a public certificate, alert delivery to a real webhook, several days of unattended running (nightly refresh at 18:30, a live half day), many users at once.
 
+### After Phase 10: advisor rule and chart fixes
+- The live advisor said HOLD too often. It asked every single trade to gain 1 USD over waiting one interval, but the plan sells in a few small steps (3.6 trades a day on average in E7), so most steps failed the test and SPY never traded. New rule (`rollout_advisor.choose`, `gate="day"`): the trade must beat waiting (lower 90% bound above 0), and the plan as a whole must beat holding to the close by more than 1 USD. The app shows both numbers.
+- E7 now replays the live rule on the same 360 ticker-days: P&L std 0.530 of holding (CI 0.460 to 0.607) at 2.22 USD per ticker-day, a trade on 85% of days. The earlier rule gives 0.730 (59% of days) and the full plan without a minimum 0.424 (unchanged, 97% of days). The app's own rollout advisor, replayed on 12 ticker-days, made the same trades as the rule on the exact DP values (`results/E7/live_check.csv`).
+- Phase 4's rollout check keeps the earlier rule (`gate="step"`), so its results are unchanged.
+- Charts on Market and VR Lab were cut off in windows narrower than about 1,300 px, because cards in a grid could not shrink below their chart. Fixed, together with legends drawn over the axes and a clipped SELL label.
+
 ## Decisions
+- E7's 1 USD minimum is the product's rule, not the optimum: the full plan cuts more risk. The minimum stays because it avoids trading when the whole day's plan is worth less than 1 USD to the user.
 - Phase 10: the workers run inside the API process and the database is SQLite, instead of PLAN.md's separate worker and Postgres. A small invited group fits in one process, and there is less to run and back up.
 - Phase 9: invite code plus password instead of magic links, which would need an email provider. Accounts are off by default on localhost and the API refuses to listen publicly without them.
 - Phase 8: the live app has its own data folder (`MCLAB_DATA_DIR=data/live`), so refreshing it never changes experiment results.

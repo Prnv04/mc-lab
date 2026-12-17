@@ -98,9 +98,10 @@ export default function Methodology() {
             money now; holding carries risk until the close. A dynamic program solves that trade-off for the whole day.
           </p>
           <p>
-            At each decision it then tries every allowed trade size on the same simulated paths and compares it with
-            holding. A trade is suggested only if the lower end of its 90% interval is above zero and the gain is above
-            $1. Otherwise the advice is HOLD.
+            At each decision it then tries every allowed trade size on the same simulated paths, followed by the plan. A
+            trade is suggested only if it beats waiting one interval (the lower end of the 90% interval is above zero) and
+            the plan beats holding to the close by more than $1. Otherwise the advice is HOLD. The $1 applies to the whole
+            plan, because the plan often sells in several steps that are each worth little.
           </p>
           <p>The max buy budget is a hard limit, costs included. Sales do not refill it. The app never sends an order anywhere.</p>
         </Sec>

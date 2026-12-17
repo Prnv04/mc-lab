@@ -46,7 +46,7 @@ export function OutlookChart({ sessionId, stamp, closed }: { sessionId: string; 
     <div className="mt-5">
       <h3 className="mb-2 flex items-center gap-2 text-sm text-muted">
         Possible P&L from now to the close (USD)
-        <Info text="Both choices run on the same simulated prices. 'Follow the advice' uses the solved plan for the rest of the day, without the extra check each live suggestion gets. Model output with zero drift, not a promise." />
+        <Info text="Both choices run on the same simulated prices. 'Follow the advice' uses the solved plan for the rest of the day, without the $1 minimum each live suggestion has to pass. Model output with zero drift, not a promise." />
       </h3>
       {err ? <ErrorNote text={err} /> : o && opt ? (
         <>

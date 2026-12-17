@@ -12,7 +12,7 @@ const MODEL: Record<string, string> = {
   gbm_histvol: "GBM (63-day vol)", har_rv_iv: "HAR-RV-IV", heston_hist: "Heston",
 };
 const POLICY: Record<string, string> = {
-  advisor_dp_har: "Advisor", dp_gbm_histvol: "Same solver, simpler volatility", almgren_chriss: "Almgren-Chriss (sells out)",
+  advisor_live: "Advisor (as in this app)", advisor_dp_har: "Full plan, no $1 minimum", dp_gbm_histvol: "Same solver, simpler volatility", almgren_chriss: "Almgren-Chriss (sells out)",
   myopic_mc: "One step ahead only", twap: "TWAP (sells out evenly)", hold: "Hold",
 };
 const HORIZON = [
@@ -53,7 +53,7 @@ export default function AccuracyPage() {
   const cfg = d?.forecast_config;
   const bt = d?.advisor_backtest;
   const btc = d?.advisor_backtest_config;
-  const adv = bt?.advisor_dp_har;
+  const adv = bt?.advisor_live ?? bt?.advisor_dp_har;
   const pt = d?.paper_trading;
 
   return (
@@ -111,8 +111,8 @@ export default function AccuracyPage() {
                 <tr><th className="py-1 font-normal">Policy</th><th className="font-normal">Mean P&L</th><th className="font-normal">Std</th><th className="font-normal">Swing vs hold</th><th className="font-normal">Cost</th></tr>
               </thead>
               <tbody>
-                {Object.entries(bt).sort((a, b) => a[1].std_pnl - b[1].std_pnl).map(([k, r]) => (
-                  <tr key={k} className={`border-t border-border/50 ${k === "advisor_dp_har" ? "text-accent" : ""}`}>
+                {Object.entries(bt).filter(([k]) => k in POLICY).sort((a, b) => a[1].std_pnl - b[1].std_pnl).map(([k, r]) => (
+                  <tr key={k} className={`border-t border-border/50 ${k === "advisor_live" ? "text-accent" : ""}`}>
                     <td className="py-1.5 pr-3 font-sans">{POLICY[k] ?? k}</td>
                     <td>{signed(r.mean_pnl, 1)}</td>
                     <td>{r.std_pnl.toFixed(0)}</td>

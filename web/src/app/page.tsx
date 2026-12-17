@@ -95,8 +95,8 @@ export default function Home() {
           </Step>
           <Step n={3} title="Advise, within your budget" art={<AdviceDiagram />}>
             An exact dynamic program solves the trade-off between trading costs and end-of-day risk. Each interval,
-            simulated rollouts compare every allowed trade with holding; a trade is suggested only when its 90% lower
-            bound beats holding. Buys can never exceed your max buy budget.
+            simulated rollouts try every allowed trade; one is suggested only when it beats waiting and the plan for the
+            day beats holding to the close. Buys can never exceed your max buy budget.
           </Step>
         </div>
         <p className="text-xs text-muted">

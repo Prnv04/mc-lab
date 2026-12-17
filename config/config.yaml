@@ -42,7 +42,7 @@ advisor:
   allow_short: false
   # relative risk aversion: lam = gamma / (q0 * S0 + B_max) per dollar (results/phase4/gamma_check.json)
   risk_gamma: {low: 0.1689, medium: 1.689, high: 16.89}
-  min_gain_usd: 1.0          # rollout advisor: smallest gain over HOLD worth a trade
+  min_gain_usd: 1.0          # rollout advisor: smallest gain of the plan over holding to the close worth acting on
   ci_level: 0.90             # rollout advisor: lower confidence bound must be above 0
   half_spread_default: 2.0e-4
   impact_eta: 0.1

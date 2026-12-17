@@ -310,6 +310,8 @@ class Advisor:
                 "minute": int(self.market.minute()), "t": t, "price": S, "price_source": src,
                 "action": u, "label": "BUY" if u > 0 else "SELL" if u < 0 else "HOLD", "shares": abs(u),
                 "gain": float(adv.gain[i]), "gain_lo": float(adv.lo[i]), "gain_hi": float(adv.hi[i]),
+                **({} if adv.day_gain is None else {"day_gain": float(adv.day_gain[i]), "day_gain_lo": float(adv.day_lo[i]),
+                                                    "day_gain_hi": float(adv.day_hi[i])}),
                 "ci_level": float(ADV["ci_level"]), "numerical_se": float(adv.numerical_se[i]),
                 "cost": cost, "spend": spend, "q": sess.q, "budget_left": sess.b, "budget_max": spec.B_max,
                 "budget_used": spec.B_max - sess.b, "reason": reason,

@@ -93,6 +93,7 @@ def test_advisor_session_flow(client):
     assert rec["label"] in ("BUY", "SELL", "HOLD")
     assert rec["budget_left"] <= 10000 and rec["budget_left_after"] >= 0
     assert rec["gain_lo"] <= rec["gain"] <= rec["gain_hi"]
+    assert rec["day_gain_lo"] <= rec["day_gain"] <= rec["day_gain_hi"]
     assert client.get(f"/advisor/{sid}/log").json()[0]["session_id"] == sid
     bad = client.post("/advisor/session", json={"ticker": "SPY", "shares": 10, "budget_usd": -1})
     assert bad.status_code == 422

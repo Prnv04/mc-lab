@@ -9,7 +9,7 @@ export function Card({ title, info, children, className = "" }: {
   className?: string;
 }) {
   return (
-    <section className={`card p-4 ${className}`}>
+    <section className={`card min-w-0 p-4 ${className}`}>
       {title && (
         <h2 className="mb-3 flex items-center gap-2 text-sm font-medium text-muted">
           {title}

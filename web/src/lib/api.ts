@@ -134,6 +134,9 @@ export type Recommendation = {
   gain?: number;
   gain_lo?: number;
   gain_hi?: number;
+  day_gain?: number;
+  day_gain_lo?: number;
+  day_gain_hi?: number;
   ci_level?: number;
   numerical_se?: number;
   cost?: number;
