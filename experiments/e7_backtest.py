@@ -13,7 +13,7 @@ the previous 20 sessions' 1-minute high/low/close bars (no quote data was
 downloaded; clipped to 0.5-20 bp). Its policy is the exact DP policy for that
 model (Medium risk aversion, zero drift: no signal passed the gate, so the
 advice is risk management only). ``advisor_live`` applies the live app's rule
-(``rollout_advisor.choose`` with the configured 1 USD minimum on the gain of the
+(``rollout_advisor.live_rule`` with the configured 1 USD minimum on the gain of the
 plan over holding to the close) to the exact DP values; ``advisor_step_rule`` is
 the app's earlier rule, which asked every single trade to gain 1 USD. The live app
 estimates the same values by rollout: ``live_check`` replays the full rollout
@@ -50,7 +50,7 @@ from mclab.rl import baselines, dp_solver  # noqa: E402
 from mclab.rl.costs import CostModel  # noqa: E402
 from mclab.rl.env import Spec, State, default_cap, lam_from_gamma, simulate  # noqa: E402
 from mclab.rl.market import Day, interval_weights  # noqa: E402
-from mclab.rl.rollout_advisor import advise, choose  # noqa: E402
+from mclab.rl.rollout_advisor import advise, live_rule  # noqa: E402
 
 SEEDS = [0, 1, 2, 3, 4]
 N_DAYS = 60
@@ -129,24 +129,6 @@ def max_drawdown(cum: np.ndarray) -> float:
     return float((np.maximum.accumulate(np.concatenate([[0.0], cum])) - np.concatenate([[0.0], cum])).max())
 
 
-def hold_value(spec: Spec, day: Day, st: State) -> float:
-    """Exact objective of never trading again (hold mode, zero drift): minus the expected risk charge."""
-    if spec.mode != "hold" or np.any(day.mu):
-        raise ValueError("closed form for hold mode with zero drift only")
-    v = day.var[st.t:]
-    growth = np.cumprod(np.concatenate([[1.0], 1.0 + v[:-1]]))  # E[S_k^2] / S_t^2
-    return float(-spec.lam * (float(st.q[0]) * float(st.S[0])) ** 2 * (v * growth).sum())
-
-
-def gated(dp: dp_solver.DPSolution, gate: str):
-    """The app's decision rule on the exact DP values (one real path at a time)."""
-    def pol(st: State, spec: Spec, day: Day) -> np.ndarray:
-        Q = dp.q_values(st.t, st.S, st.q, st.b)[0]
-        gain, dgain = Q - Q[0], Q - hold_value(spec, day, st)
-        return np.array([dp.actions[choose(gain, gain, dgain, dgain, MIN_GAIN, gate)]])
-    return pol
-
-
 def rollout_live(dp: dp_solver.DPSolution):
     """The live advisor itself, with the app's simulation settings."""
     def pol(st: State, spec: Spec, day: Day) -> np.ndarray:
@@ -166,7 +148,7 @@ def check_ticker(ticker: str) -> list[dict]:
         day = day_model(rec, "har")
         dp = dp_solver.solve(spec, day, nb=3)
         z = real_shocks(rec, day)
-        a = simulate(spec, day, gated(dp, "day"), z, keep_paths=True)
+        a = simulate(spec, day, live_rule(dp, MIN_GAIN), z, keep_paths=True)
         b = simulate(spec, day, rollout_live(dp), z, keep_paths=True)
         ua, ub = a["u"][0], b["u"][0]
         rows.append({"ticker": ticker, "date": rec["date"], "pnl_rule_on_dp": float(a["pnl"][0]),
@@ -186,7 +168,7 @@ def run_day(rec: dict) -> list[dict]:
     d_har, d_gbm = day_model(rec, "har"), day_model(rec, "gbm")
     dp_har = dp_solver.solve(spec, d_har, nb=3)
     pols = {"advisor_dp_har": (dp_har.policy, d_har),
-            "advisor_live": (gated(dp_har, "day"), d_har), "advisor_step_rule": (gated(dp_har, "step"), d_har),
+            "advisor_live": (live_rule(dp_har, MIN_GAIN), d_har), "advisor_step_rule": (live_rule(dp_har, MIN_GAIN, "step"), d_har),
             "dp_gbm_histvol": (dp_solver.solve(spec, d_gbm, nb=3).policy, d_gbm),
             "hold": (baselines.hold, d_har), "twap": (baselines.twap, d_har),
             "almgren_chriss": (baselines.almgren_chriss(spec, d_har), d_har)}

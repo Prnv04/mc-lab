@@ -162,7 +162,7 @@ export default function AdvisorPage() {
               {[1, 2, 3, 4, 5].map((m) => <option key={m} value={m}>{m} min</option>)}
             </select>
           </Field>
-          <Field label="End of day" info="Hold: keep the shares overnight. Flat: be at the target (0 or the starting shares) by the close; the final trade is forced.">
+          <Field label="End of day" info="Hold: keep the shares overnight. Flat: be at the target (0 or the starting shares) by the close. In the last interval the app suggests whatever trade is still needed to get there, within your buy budget.">
             <select value={form.eod_mode} onChange={(e) => set("eod_mode", e.target.value as Form["eod_mode"])} className="input">
               <option value="hold">Hold overnight</option>
               <option value="flat">Flat by the close</option>
@@ -296,7 +296,7 @@ function HoldingCard({ summary, recs, setGlow, onStop }: { summary: AdvisorSumma
               </motion.div>
               {rec.day_gain != null && (
                 <div className="text-sm">
-                  <div className="flex items-center gap-2 text-xs text-muted">Plan vs holding to the close, risk-adjusted<Info text="Trading now and then following the plan, against never trading again today. The value of lower end-of-day risk, in dollars at your risk setting, minus trading costs. It is not expected profit: with no view on direction, selling costs a little on average and narrows the range of outcomes." /></div>
+                  <div className="flex items-center gap-2 text-xs text-muted">{summary.settings.eod_mode === "flat" ? "Plan vs waiting for the final trade, risk-adjusted" : "Plan vs holding to the close, risk-adjusted"}<Info text="Trading now and then following the plan, against never trading again today. The value of lower end-of-day risk, in dollars at your risk setting, minus trading costs. It is not expected profit: with no view on direction, selling costs a little on average and narrows the range of outcomes." /></div>
                   <div className="num text-lg">
                     {signed(rec.day_gain, 2, " USD")}{" "}
                     <span className="text-sm text-muted">{ciText(rec.day_gain_lo, rec.day_gain_hi)}</span>
@@ -328,7 +328,7 @@ function HoldingCard({ summary, recs, setGlow, onStop }: { summary: AdvisorSumma
             <dt className="text-muted">Advice at</dt><dd className="text-right">{rec ? clock(rec.minute) : "-"} ({summary.mode})</dd>
             <dt className="text-muted">Price used</dt><dd className="text-right">{rec ? usd(rec.price) : "-"}</dd>
             <dt className="text-muted">Half-spread estimate</dt><dd className="text-right">{summary.half_spread_bp.toFixed(2)} bp</dd>
-            <dt className="text-muted">Max per trade</dt><dd className="text-right">{summary.cap} shares</dd>
+            <dt className="text-muted">Max per trade</dt><dd className="text-right">{summary.cap.toLocaleString()} shares{(summary.lot ?? 1) > 1 ? `, in lots of ${summary.lot}` : ""}</dd>
             {rec?.cost != null && (<><dt className="text-muted">Est. cost of this trade</dt><dd className="text-right">{usd(rec.cost)}</dd></>)}
           </dl>
           <p className="text-[11px] text-muted">{rec?.inputs ? `Data: ${rec.inputs.data}. Drift: ${rec.inputs.drift}.` : ""} {rec?.disclaimer}</p>

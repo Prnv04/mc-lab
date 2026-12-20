@@ -48,9 +48,10 @@ class Spec:
     allow_short: bool = False
     recycle: bool = False
     n_levels: int = 21
+    lot: int = 1  # trades are multiples of this; above 1 only for positions too large for a share-by-share grid
 
     def __post_init__(self) -> None:
-        if self.B_max < 0 or self.q0 < 0 and not self.allow_short or self.cap < 1:
+        if self.B_max < 0 or self.q0 < 0 and not self.allow_short or self.cap < 1 or not 1 <= self.lot <= self.cap:
             raise ValueError("invalid advisor settings")
 
 
@@ -76,8 +77,9 @@ def fraction_to_shares(a: np.ndarray, cap: int, deadzone: float = 0.1) -> np.nda
 
 
 def action_grid(spec: Spec) -> np.ndarray:
-    """At most ``n_levels`` integer actions from ``-cap`` to ``+cap``, including 0, sorted by ``|u|``."""
-    g = np.unique(np.round(np.linspace(-spec.cap, spec.cap, spec.n_levels)).astype(np.int64))
+    """At most ``n_levels`` integer actions from ``-cap`` to ``+cap`` in whole lots, including 0, sorted by ``|u|``."""
+    k = spec.cap // spec.lot
+    g = np.unique(np.round(np.linspace(-k, k, spec.n_levels)).astype(np.int64)) * spec.lot
     return g[np.lexsort((g, np.abs(g)))]
 
 

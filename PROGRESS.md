@@ -1,6 +1,6 @@
 # Progress
 
-## Current state (2026-12-16)
+## Current state (2026-12-19)
 - **All phases are built** (tags `phase-0` to `phase-10`). The app runs on this computer with `start.cmd` (replay) or `start.cmd live`. It is not hosted: that needs the owner's server and domain (`DEPLOY.md`). Next: the owner's review and changes.
 
 ## Done
@@ -110,6 +110,16 @@
 - Phase 4's rollout check keeps the earlier rule (`gate="step"`), so its results are unchanged.
 - Charts on Market and VR Lab were cut off in windows narrower than about 1,300 px, because cards in a grid could not shrink below their chart. Fixed, together with legends drawn over the axes and a clipped SELL label.
 
+## Review before hand-over (2026-12-19)
+- "Flat by the close" never told the user to make the final trade, so following the app could end the day with shares still held. In the last interval it now suggests the trade that reaches the target (`Advisor._final_trade`), within the budget, and says so if the budget is too small.
+- Very large positions (about 4,000 shares or more, fewer at 1-minute decisions) were refused with an error. They are now planned in lots (`Spec.lot`), with at most about 1,500 share levels in the solver. In a test with lots of 5, the loss against the share-by-share solution is under 1% of the advice's gain over holding.
+- "Follow the advice" in the P&L chart followed the full plan. It now uses the app's own rule, the 1 USD minimum included (`rollout_advisor.live_rule`, shared with E7).
+- Live mode could silently skip its catch-up download when the computer was busy at start, or asleep at 18:30. It now always runs, and is retried while sessions are missing.
+- FRED started refusing automated downloads (HTTP 403). The rate now falls back to the US Treasury's own file, which equals FRED's DGS3MO on all 236 shared days of 2026.
+- After the close, the Stock page opened on an empty "Today" forecast (zero range). It now opens on the next session's forecast.
+- The report (`paper/main.tex`) is unchanged: its Algorithm 1 describes the app's earlier per-trade minimum, and its E7 numbers are for the full plan (0.424), not the live rule (0.530).
+- Makefile: `api-live` uses `data/live`, so it can no longer change the experiments' data; `make exp`, `make figures` and `make all` exist.
+
 ## Decisions
 - E7's 1 USD minimum is the product's rule, not the optimum: the full plan cuts more risk. The minimum stays because it avoids trading when the whole day's plan is worth less than 1 USD to the user.
 - Phase 10: the workers run inside the API process and the database is SQLite, instead of PLAN.md's separate worker and Postgres. A small invited group fits in one process, and there is less to run and back up.
@@ -158,7 +168,7 @@
 - Phase 5: E7 replays the real 1-minute prices (the shocks are backed out from the real path, and the script checks the P&L matches); the spread is the Abdi-Ranaldo estimate from the previous 20 sessions, clipped to 0.5-20 bp, since quotes are not in the data.
 - Phase 5: E5's bias test includes the reference value's own standard error; without it the combined estimator showed a spurious bias_z of -15.
 - Phase 6: ensemble forecasts in the API use equal weights over HAR-RV-IV, GJR-GARCH-t and GBM (63-day volatility), refitted on demand from the stored panel; the CRPS-weighted 6-model ensemble of E4 needs the scoring history and is left for Track B. Multi-day horizons add the next-day variance per day (flat term structure) with normal shocks; the response says so in `notes`.
-- Phase 6: advisor sessions assume the advice is followed (paper trading) to update holdings and budget; sessions are in memory (the log is in SQLite). Short selling is refused with a clear message (the exact solver keeps holdings at 0 or more). Settings whose DP table would exceed 400 MB are refused (for example a very large position at a 1-minute interval).
+- Phase 6: advisor sessions assume the advice is followed (paper trading) to update holdings and budget; sessions are in memory (the log is in SQLite). Short selling is refused with a clear message (the exact solver keeps holdings at 0 or more). (Settings with a very large position used to be refused; they are now planned in lots, see "Review before hand-over".)
 - Phase 6: live ingest polls today's IEX bars every 60 s instead of holding a websocket (Track A minimal; Alpaca websocket streaming is Phase 8 hardening). Rest-of-day volume and spread still come from the stored SIP history.
 - Phase 6: each rollout advice takes about 2.5 to 4 s (2,048 paths x 8 randomizations), so at 60x replay advice can lag its interval by a few session minutes; at 1x to 10x it is on time.
 - Phase 6: the advice CI is often very narrow (e.g. [4.65, 4.65] USD): with zero drift and the martingale control variate the numerical error is below a cent. That interval is numerical error only; model error (volatility, spread) is not in it.

@@ -164,6 +164,7 @@ export type AdvisorSummary = {
   budget_max: number;
   half_spread_bp: number;
   cap: number;
+  lot?: number;
   history: Recommendation[];
 };
 

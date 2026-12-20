@@ -12,7 +12,7 @@ import threading
 import time
 import uuid
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 import numpy as np
@@ -35,8 +35,9 @@ CFG = load_config()
 ADV = CFG["advisor"]
 HORIZON_DAYS = {"eod": 0, "1d": 1, "1w": 5, "1m": 21}
 FAN_LEVELS = (0.05, 0.25, 0.50, 0.75, 0.95)
+DISCLAIMER = "Model-based suggestion, not financial advice; no order is ever placed."
 MAX_PER_USER, MAX_RUNNING = 6, 24  # advisor sessions at once (each update takes a few seconds of CPU)
-DP_MEMORY_LIMIT = 400e6  # bytes for the DP value table; larger settings are refused
+MAX_LEVELS = 1500  # share levels in the solver at 5-minute decisions (about 15 s); larger positions trade in lots
 
 
 # --------------------------------------------------------------------------- forecasts
@@ -201,22 +202,25 @@ def build_day(di: daymodel.DayInputs, S0: float, dt: int) -> Day:
     return Day(S0=S0, var=di.members["har_rv_iv"]["var_oc"] * w, volume=np.maximum(vol, 1.0), mu=np.zeros(n))
 
 
-def make_spec(s: AdvisorSettings, S0: float, half_spread: float) -> Spec:
+def lot_size(q0: int, B_max: float, day: Day) -> int:
+    """1 share unless position plus budget is too large for a share-by-share solution in a few seconds."""
+    S_min = day.S0 * math.exp(-4.0 * day.sigma_day)
+    levels = q0 + B_max / S_min
+    return max(1, math.ceil(levels * day.n / (MAX_LEVELS * 78)))
+
+
+def make_spec(s: AdvisorSettings, day: Day, half_spread: float) -> Spec:
+    S0 = day.S0
     gamma = float(ADV["risk_gamma"][s.risk])
     cap = s.max_shares_per_trade or default_cap(s.shares, s.budget_usd, S0)
     costs = CostModel(half_spread=half_spread, eta=float(ADV["impact_eta"]), fee=float(ADV["fee_per_share"]))
     target = 0 if s.flat_target == "zero" else s.shares
-    return Spec(q0=s.shares, B_max=float(s.budget_usd), cap=int(cap), lam=lam_from_gamma(gamma, s.shares, s.budget_usd, S0),
+    lot = lot_size(s.shares, float(s.budget_usd), day)
+    if lot > cap:
+        raise ValueError(f"a position of this size is planned in lots of {lot:,} shares, so the most shares per trade "
+                         f"must be at least {lot:,}")
+    return Spec(q0=s.shares, lot=lot, B_max=float(s.budget_usd), cap=int(cap), lam=lam_from_gamma(gamma, s.shares, s.budget_usd, S0),
                 costs=costs, mode=s.eod_mode, target=target, recycle=bool(ADV.get("recycle_sale_proceeds", False)))
-
-
-def check_solver_size(spec: Spec, day: Day, nb: int = 3, nx: int = 31) -> None:
-    S_min = day.S0 * math.exp(-4.0 * day.sigma_day)
-    nq = spec.q0 + int(spec.B_max / S_min) + 2
-    size = (day.n + 1) * nq * nb * nx * 8
-    if size > DP_MEMORY_LIMIT:
-        raise ValueError(f"position plus budget too large for the exact solver at this "
-                         f"interval ({nq} share levels); use a longer interval or a smaller position")
 
 
 class Advisor:
@@ -245,8 +249,7 @@ class Advisor:
         di = daymodel.day_inputs(s.ticker, session)
         S_open = self.market.open_price(s.ticker) or self.market.last_price(s.ticker)[0]
         day = build_day(di, S_open, s.interval_min)
-        spec = make_spec(s, S_open, di.half_spread)
-        check_solver_size(spec, day)
+        spec = make_spec(s, day, di.half_spread)
         dp = dp_solver.solve(spec, day, nb=3)
         sess = AdvisorSession(uuid.uuid4().hex[:12], s, session, self.market.mode, spec, day, dp, S_open,
                               q=s.shares, b=float(s.budget_usd), user_id=user_id)
@@ -284,6 +287,8 @@ class Advisor:
                        np.array([sess.spent]), np.array([five_minute_rv(bars)]))
             day, spec = sess.day, sess.spec
             t0 = time.perf_counter()
+            if spec.mode == "flat" and t == day.n - 1:
+                return self._final_trade(sess, t, S, src)
             adv = advise(spec, day, st, sess.dp.policy, n_paths=self.n_paths, n_rep=self.n_rep,
                          level=float(ADV["ci_level"]), min_gain=float(ADV["min_gain_usd"]), seed=t)
             V = float(day.volume[t])
@@ -297,11 +302,6 @@ class Advisor:
                 reason = adv.reason
             cost = float(spec.costs.cost(np.array([u]), np.array([S]), V)[0])
             spend = float(spec.costs.spend(np.array([u]), np.array([S]), V)[0])
-            # hard budget constraint, checked again outside the environment's projection
-            if u > 0 and spend > sess.b + 1e-9:
-                raise RuntimeError("internal error: advice exceeds the remaining budget")
-            if u < 0 and not spec.allow_short and sess.q + u < 0:
-                raise RuntimeError("internal error: advice sells more shares than held")
             i = int(np.flatnonzero(adv.actions == u)[0]) if u in adv.actions else 0
             next_at = (t + 1) * sess.dt if t + 1 < day.n else self.market.session_minutes()
             minutes_to_next = max(next_at - self.market.minute(), 0.0)
@@ -318,26 +318,54 @@ class Advisor:
                 "next_update_in_min": round(minutes_to_next, 2),
                 "candidates": adv.table(), "inputs": {
                     "half_spread_bp": spec.costs.half_spread * 1e4, "impact_eta": spec.costs.eta,
-                    "risk": sess.settings.risk, "lam": spec.lam, "cap": spec.cap, "interval_min": sess.dt,
+                    "risk": sess.settings.risk, "lam": spec.lam, "cap": spec.cap, "lot": spec.lot, "interval_min": sess.dt,
                     "eod_mode": spec.mode, "var_oc_har": float(day.var.sum()), "drift": "zero (no validated signal)",
                     "data": "IEX real time (live) or stored SIP 1-minute bars (replay)"},
                 "compute_seconds": round(time.perf_counter() - t0, 3),
-                "disclaimer": "Model-based suggestion, not financial advice; no order is ever placed.",
+                "disclaimer": DISCLAIMER,
             }
-            self.db.add_recommendation({k: rec[k] for k in (
-                "session_id", "mode", "session", "ticker", "minute", "t", "price", "q", "budget_left", "action",
-                "gain", "gain_lo", "gain_hi", "cost")} | {"reason": reason,
-                "created": pd.Timestamp.now().isoformat(),
-                "state": {"t": t, "S": S, "q": sess.q, "b": sess.b, "spent": sess.spent}})
-            # paper trading: the session assumes the advice is followed
-            sess.q += u
-            sess.b -= spend
-            sess.spent += spend
-            sess.last_t = t
-            rec_after = {"q_after": sess.q, "budget_left_after": sess.b}
-            rec.update(rec_after)
-            sess.history.append(rec)
-            return rec
+            return self._follow(sess, rec, t, S)
+
+    def _follow(self, sess: AdvisorSession, rec: dict[str, Any], t: int, S: float) -> dict[str, Any]:
+        """Log the advice, then assume it is followed (paper trading)."""
+        u, spend = rec["action"], rec["spend"]
+        # hard constraints, checked again outside the environment's projection
+        if u > 0 and spend > sess.b + 1e-9:
+            raise RuntimeError("internal error: advice exceeds the remaining budget")
+        if u < 0 and not sess.spec.allow_short and sess.q + u < 0:
+            raise RuntimeError("internal error: advice sells more shares than held")
+        self.db.add_recommendation({k: rec[k] for k in (
+            "session_id", "mode", "session", "ticker", "minute", "t", "price", "q", "budget_left", "action",
+            "gain", "gain_lo", "gain_hi", "cost", "reason")} | {
+            "created": pd.Timestamp.now().isoformat(),
+            "state": {"t": t, "S": S, "q": sess.q, "b": sess.b, "spent": sess.spent}})
+        sess.q += u
+        sess.b -= spend
+        sess.spent += spend
+        sess.last_t = t
+        rec.update({"q_after": sess.q, "budget_left_after": sess.b})
+        sess.history.append(rec)
+        return rec
+
+    def _final_trade(self, sess: AdvisorSession, t: int, S: float, src: str) -> dict[str, Any]:
+        """Flat mode, last interval: whatever is still needed to end the day at the target, with no gain test."""
+        spec, V = sess.spec, float(sess.day.volume[t])
+        want = spec.target - sess.q
+        u = int(project(replace(spec, cap=10**12), np.array([want]), np.array([sess.q], dtype=np.int64),
+                        np.array([sess.b]), np.array([S]), V)[0])
+        reason = (f"the day ends soon: this trade brings you to your end-of-day target of {spec.target:,} shares" if u == want and u
+                  else f"you are at your end-of-day target of {spec.target:,} shares" if not want
+                  else f"your end-of-day target is {spec.target:,} shares, but the budget left buys only {u:,} of the {want:,} needed")
+        rec = {"session_id": sess.id, "mode": sess.mode, "session": str(sess.session.date()), "ticker": sess.settings.ticker,
+               "minute": int(self.market.minute()), "t": t, "price": S, "price_source": src,
+               "action": u, "label": "BUY" if u > 0 else "SELL" if u < 0 else "HOLD", "shares": abs(u),
+               "gain": None, "gain_lo": None, "gain_hi": None,
+               "cost": float(spec.costs.cost(np.array([u]), np.array([S]), V)[0]),
+               "spend": float(spec.costs.spend(np.array([u]), np.array([S]), V)[0]),
+               "q": sess.q, "budget_left": sess.b, "budget_max": spec.B_max, "budget_used": spec.B_max - sess.b,
+               "reason": reason, "next_update_in_min": round(max(self.market.session_minutes() - self.market.minute(), 0.0), 2),
+               "disclaimer": DISCLAIMER}
+        return self._follow(sess, rec, t, S)
 
     def _paused(self, sess: AdvisorSession, t: int, reason: str) -> dict[str, Any]:
         """Live prices are stale: no advice on old prices. Nothing is logged; advice resumes with the data."""
@@ -369,7 +397,7 @@ class Advisor:
         return {"session_id": sid, "settings": sess.settings.__dict__, "mode": sess.mode,
                 "session": str(sess.session.date()), "closed": sess.closed, "q": sess.q, "budget_left": sess.b,
                 "budget_max": sess.spec.B_max, "half_spread_bp": sess.spec.costs.half_spread * 1e4,
-                "cap": sess.spec.cap, "history": sess.history[-200:]}
+                "cap": sess.spec.cap, "lot": sess.spec.lot, "history": sess.history[-400:]}
 
 
 # --------------------------------------------------------------------------- VR lab race

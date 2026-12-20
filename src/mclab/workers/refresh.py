@@ -191,6 +191,7 @@ class Refresher:
         self.lock = threading.Lock()
         self.running: str | None = None
         self._behind = (-1e9, 0)
+        self.last_start = -1e9  # time.monotonic() of the last full refresh
         self.preparing: dict[str, str] = {}  # ticker -> "preparing" or an error message
 
     def behind(self) -> int:
@@ -216,7 +217,7 @@ class Refresher:
 
     def run(self, reason: str) -> bool:
         with self.lock:
-            self.running = reason
+            self.running, self.last_start = reason, time.monotonic()
             try:
                 r = self._child(["--reason", reason], 3 * 3600)
                 if r.returncode:

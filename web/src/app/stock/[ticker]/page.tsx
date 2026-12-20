@@ -26,7 +26,7 @@ const MODELS = [
   { value: "gjr_t", label: "GJR-GARCH-t" },
   { value: "gbm_histvol", label: "GBM (63-day vol)" },
 ];
-const HORIZON_TEXT: Record<Horizon, string> = { eod: "today's close", "1d": "tomorrow's close", "1w": "a week out", "1m": "a month out" };
+const HORIZON_TEXT: Record<Horizon, string> = { eod: "today's close", "1d": "the next session's close", "1w": "a week out", "1m": "a month out" };
 
 export default function StockPage() {
   const { ticker: raw } = useParams<{ ticker: string }>();
@@ -48,7 +48,10 @@ export default function StockPage() {
   const [session, setSession] = useState<string>("");
   const [eod, setEod] = useState<Forecast | null>(null);
   const [fc, setFc] = useState<Forecast | null>(null);
-  const [horizon, setHorizon] = useState<Horizon>("eod");
+  const [picked, setPicked] = useState<Horizon>("eod");
+  // after the close there is nothing left of today to forecast
+  const over = !!status && status.minute >= status.session_minutes;
+  const horizon = over && picked === "eod" ? "1d" : picked;
   const [model, setModel] = useState("ensemble");
   const [err, setErr] = useState<string | null>(null);
   const [run, setRun] = useState(0);
@@ -123,13 +126,16 @@ export default function StockPage() {
 
   useEffect(() => {
     setFc(null);
-    if (!ready) return;
+    if (!ready || !day) return; // the clock decides which horizon is shown first
+    let stale = false; // a slow answer to an earlier choice must not replace the current one
     get<Forecast>(`/forecast/${ticker}?horizon=${horizon}&model=${model}`)
       .then((f) => {
+        if (stale) return;
         setFc(f);
         setErr(null);
       })
-      .catch((e) => setErr(String(e.message ?? e)));
+      .catch((e) => { if (!stale) setErr(String(e.message ?? e)); });
+    return () => { stale = true; };
   }, [ticker, ready, horizon, model, eod?.minute, day, apiDown]);
 
   const hist = useMemo<EChartsOption | null>(() => {
@@ -199,7 +205,7 @@ export default function StockPage() {
           <Skeleton className="h-9 w-72" />
         ) : null}
         <div className="ml-auto flex flex-wrap gap-2">
-          <Tabs label="Forecast horizon" value={horizon} options={HORIZONS} onChange={setHorizon} />
+          <Tabs label="Forecast horizon" value={horizon} options={over ? HORIZONS.filter((h) => h.value !== "eod") : HORIZONS} onChange={setPicked} />
           <label className="sr-only" htmlFor="model">Model</label>
           <select id="model" value={model} onChange={(e) => setModel(e.target.value)} className="rounded-lg border border-border bg-surface px-2 text-sm">
             {MODELS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
@@ -221,10 +227,10 @@ export default function StockPage() {
       {(!tk || ready) && <>
 
       <Card
-        title={`Where ${ticker} may close today`}
+        title={over ? `${ticker} on ${session || day}: the session is over` : `Where ${ticker} may close today`}
         info="Line: today's 1-minute prices. Dashed lines: 5, 25, 50, 75 and 95% quantiles of the simulated price from now to the close (ensemble, zero drift). Rest-of-day variance = the day's open-to-close forecast times the usual share of variance still to come, adjusted by how volatile the day has been so far."
       >
-        {session ? <PriceChart bars={bars} fan={eod?.fan ?? null} session={session} minutes={status?.session_minutes} /> : <Skeleton className="h-[380px]" />}
+        {session ? <PriceChart bars={bars} fan={over ? null : eod?.fan ?? null} session={session} minutes={status?.session_minutes} /> : <Skeleton className="h-[380px]" />}
       </Card>
 
       {fc ? (

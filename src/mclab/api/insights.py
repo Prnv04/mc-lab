@@ -18,11 +18,12 @@ from scipy.stats import norm
 
 from mclab.api import daymodel
 from mclab.api.market import Market, ReplayClock
-from mclab.api.services import AdvisorSession, forecast
+from mclab.api.services import ADV, AdvisorSession, forecast
 from mclab.config import path
 from mclab.mc.analytic import bs_price
 from mclab.mc.rng import sobol_normals
 from mclab.rl.env import State, simulate
+from mclab.rl.rollout_advisor import live_rule
 from mclab.vr.greeks_aad import aad_greeks
 from mclab.vr.problems import GBMProblem
 
@@ -183,14 +184,14 @@ def yesterday(ticker: str, session: pd.Timestamp) -> dict[str, Any]:
 # --------------------------------------------------------------------------- advisor outlook
 
 def pnl_outlook(sess: AdvisorSession, market: Market, n: int = 4096, bins: int = 40) -> dict[str, Any]:
-    """Simulated P&L from now to the close: follow the advice policy vs hold, on the same paths."""
+    """Simulated P&L from now to the close: follow the app's advice (its own rule) vs hold, on the same paths."""
     if market.session() != sess.session:
         raise ValueError("this advisor session was for another day")
     with sess.lock:
         q, b, spent = sess.q, sess.b, sess.spent
         t = max(int(market.minute() // sess.dt), sess.last_t + 1)
     if t >= sess.day.n:
-        raise ValueError("the session is over")
+        raise ValueError("The last suggestion of the day has been made, so there is nothing left to simulate.")
     S = market.last_price(sess.settings.ticker)[0]
     z = sobol_normals(n, sess.day.n - t, 17)
 
@@ -198,7 +199,7 @@ def pnl_outlook(sess: AdvisorSession, market: Market, n: int = 4096, bins: int =
         return np.zeros(len(st.q), dtype=np.int64)
 
     out = {}
-    for name, pol in (("follow", sess.dp.policy), ("hold", hold)):
+    for name, pol in (("follow", live_rule(sess.dp, float(ADV["min_gain_usd"]))), ("hold", hold)):
         st = State(t, np.full(n, S), np.full(n, q, dtype=np.int64), np.full(n, float(b)), sess.S_open,
                    np.full(n, float(spent)), np.zeros(n))
         out[name] = simulate(sess.spec, sess.day, pol, z, st=st)["pnl"]

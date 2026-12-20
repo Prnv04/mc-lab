@@ -1,7 +1,7 @@
 """Exact dynamic programming on a grid: the ground-truth policy.
 
-State grid: inventory ``q`` (every integer share in range, so ``q + u`` stays on
-the grid), remaining budget ``b`` (a coarse grid with linear interpolation) and
+State grid: inventory ``q`` (every integer share in range, or every ``spec.lot``-th
+share for very large positions, so ``q + u`` stays on the grid), remaining budget ``b`` (a coarse grid with linear interpolation) and
 the log price ``x = log(S / S_open)`` (a uniform grid, linear interpolation).
 The one-step expectation uses Gauss-Hermite quadrature on the normal innovation
 (the variance-reduced expectation PLAN.md asks for). The market is the GBM /
@@ -50,7 +50,7 @@ def _interp(Vq: np.ndarray, b0: float, bstep: float, x0: float, xstep: float, b:
 
 
 @njit(parallel=True, cache=False)
-def _qvals(S, q, b, x, Vn, q_lo, b0, bstep, x0, xstep, var_t, mu_t, vol_t, actions, hs, eta, fee, lam,
+def _qvals(S, q, b, x, Vn, q_lo, lot, b0, bstep, x0, xstep, var_t, mu_t, vol_t, actions, hs, eta, fee, lam,
            allow_short, recycle, B_max, nodes, weights):  # pragma: no cover - numba
     P = S.shape[0]
     A = actions.shape[0]
@@ -74,7 +74,7 @@ def _qvals(S, q, b, x, Vn, q_lo, b0, bstep, x0, xstep, var_t, mu_t, vol_t, actio
             bn = b[i] - spend
             if recycle and u < 0:
                 bn = min(bn + au * S[i] - c, B_max)
-            qi = min(max(qn - q_lo, 0), nq - 1)
+            qi = min(max((qn - q_lo) // lot, 0), nq - 1)
             cont = 0.0
             for j in range(J):
                 g = max(1.0 + mu_t + sd * nodes[j], 1e-6)
@@ -107,7 +107,7 @@ class DPSolution:
         bstep = self.b_grid[1] - self.b_grid[0] if len(self.b_grid) > 1 else 1.0
         S = np.asarray(S, dtype=float)
         return _qvals(S, np.asarray(q, dtype=np.int64), np.asarray(b, dtype=float), np.log(S / d.S0), self.V[t + 1],
-                      int(self.q_grid[0]), float(self.b_grid[0]), float(bstep), float(self.x_grid[0]),
+                      int(self.q_grid[0]), sp.lot, float(self.b_grid[0]), float(bstep), float(self.x_grid[0]),
                       float(self.x_grid[1] - self.x_grid[0]), float(d.var[t]), float(d.mu[t]), float(d.volume[t]),
                       self.actions, sp.costs.half_spread, sp.costs.eta, sp.costs.fee, sp.lam, sp.allow_short,
                       sp.recycle, float(sp.B_max), self.nodes, self.weights)
@@ -143,9 +143,10 @@ def solve(spec: Spec, day: Day, nb: int = 11, nx: int = 31, x_span: float = 4.0,
     S_min = day.S0 * np.exp(x_grid[0])
     q_hi = spec.q0 + int(spec.B_max / S_min) + 1
     q_lo = -q_hi if spec.allow_short else 0
-    if q_hi - q_lo > q_max:
-        raise ValueError(f"inventory grid too large ({q_hi - q_lo} levels)")
-    q_grid = np.arange(q_lo, q_hi + 1)
+    if (q_hi - q_lo) // spec.lot > q_max:
+        raise ValueError(f"inventory grid too large ({(q_hi - q_lo) // spec.lot} levels)")
+    # trades are whole lots, so holdings keep the remainder of q0
+    q_grid = np.arange(q_lo + (spec.q0 - q_lo) % spec.lot, q_hi + 1, spec.lot)
     b_grid = np.linspace(0.0, spec.B_max, nb) if spec.B_max > 0 else np.zeros(1)
     actions = action_grid(spec)
     nodes, w = hermegauss(n_nodes)

@@ -8,7 +8,8 @@
 * ``ticks``: every second, pushes a tick when a symbol's price or minute changed.
 * ``forecast``: the rest-of-day forecast of each active symbol every 5 session minutes.
 * ``advisor``: each advisor session's recommendation at the start of each of its intervals.
-* ``nightly`` (live): the data refresh after the close, in its own process.
+* ``nightly`` (live): the data refresh after the close, in its own process; ``watch`` starts a
+  catch-up if sessions are still missing, for example because the computer was asleep.
 
 Heavy work runs in the scheduler's thread pool, never on the API's event loop.
 """
@@ -38,6 +39,7 @@ log = logging.getLogger(__name__)
 logging.getLogger("apscheduler.scheduler").setLevel(logging.ERROR)  # "skipped: already running" is expected
 MAX_STREAMED = 30
 POLL_DOWN_S, POLL_UP_S = 30.0, 300.0
+RETRY_REFRESH_S = 2 * 3600.0  # at most one automatic catch-up in this time
 
 
 class Workers:
@@ -49,6 +51,7 @@ class Workers:
         self.last_adv: dict[str, tuple] = {}
         self.client: Any = None
         self.stale_min = 0
+        self.refresh_on = False
         self.last_snap = ("", -1e9)
         self.refetch_before: pd.Timestamp | None = None  # bars fetched before this are refetched (after a reconnect)
         self.feed: LiveFeed | None = None
@@ -175,8 +178,18 @@ class Workers:
         else:
             self.stale_min = 0
             clear("feed")
-        if self.s.refresh.behind_cached() > 1 and self.s.refresh.running is None:
-            alert(f"stored history is {self.s.refresh.behind_cached()} sessions behind", key="history")
+        behind = self.s.refresh.behind_cached()
+        if behind > 1 and self.s.refresh.running is None:
+            alert(f"stored history is {behind} sessions behind", key="history")
+        # the computer may have been asleep at 18:30, or the last refresh may have failed
+        if (behind > 0 and self.refresh_on and self.s.refresh.running is None
+                and time.monotonic() - self.s.refresh.last_start > RETRY_REFRESH_S):
+            self.catch_up()
+
+    def catch_up(self) -> None:
+        # no grace limit: on a busy computer the default (1 second) would silently drop the job
+        self.sched.add_job(self.s.refresh.run, args=["catch-up"], id="catch-up", replace_existing=True,
+                           next_run_time=pd.Timestamp.now(tz="UTC"), misfire_grace_time=None)
 
     def nightly(self) -> None:
         self.s.refresh.run("nightly")
@@ -193,17 +206,18 @@ class Workers:
             if os.environ.get("MCLAB_REFRESH", "on") == "off":  # tests of the deployment setup
                 log.warning("data refresh is off")
             else:
-                self.schedule_refresh(now)
+                self.schedule_refresh()
             if self.feed is not None:
                 self.feed.start()
         self.sched.start()
 
-    def schedule_refresh(self, now: pd.Timestamp) -> None:
+    def schedule_refresh(self) -> None:
+        self.refresh_on = True
         # 18:30 New York: the full-market history is complete and Yahoo has the final daily bar
         self.sched.add_job(self.nightly, "cron", day_of_week="mon-fri", hour=18, minute=30, timezone=nyse.TZ,
                            id="nightly", misfire_grace_time=3600)
         if self.s.refresh.behind() > 0:
-            self.sched.add_job(self.s.refresh.run, args=["catch-up"], id="catch-up", next_run_time=now)
+            self.catch_up()
 
     def stop(self) -> None:
         if self.feed is not None:

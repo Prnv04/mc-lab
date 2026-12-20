@@ -52,8 +52,8 @@ export function YesterdayCard({ ticker }: { ticker: string }) {
           <EChart option={opt} height={250} label={`${ticker} on ${y.session}: forecast bands from the open and the real price path`} />
           <p className="mt-2 text-sm">
             {y.session}: closed at <span className="num">{usd(y.close)}</span>,{" "}
-            <span className={y.inside_90 ? "text-up-soft" : "text-gold"}>{y.inside_50 ? "inside the middle 50%" : y.inside_90 ? "inside the 90% range" : "outside the 90% range"}</span>{" "}
-            <span className="num text-muted">({usd(y.quantiles.p5)} - {usd(y.quantiles.p95)})</span>.
+            <span className={y.inside_90 ? "text-up-soft" : "text-gold"}>{y.inside_50 ? "inside the middle 50% of the forecast" : y.inside_90 ? "inside the 90% range" : "outside the 90% range"}</span>{" "}
+            <span className="num text-muted">(90% range: {usd(y.quantiles.p5)} - {usd(y.quantiles.p95)})</span>.
           </p>
         </>
       ) : <Skeleton className="h-[280px]" />}

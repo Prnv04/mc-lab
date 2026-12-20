@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
-from mclab.rl import baselines, dp_solver, fqi
+from mclab.rl import baselines, dp_solver, fqi, rollout_advisor
 from mclab.rl.costs import CostModel
 from mclab.rl.env import Spec, State, lam_from_gamma, simulate
 from mclab.rl.market import gbm_day
@@ -118,3 +120,34 @@ def test_sb3_agents_train_and_respect_constraints():
         out = simulate(spec, day, agents.sb3_policy(m, discrete), z, keep_paths=True)
         assert out["spent"].max() <= spec.B_max and out["q_final"].min() >= 0
         assert np.abs(out["u"]).max() <= spec.cap
+
+
+def test_hold_value_matches_simulation_in_both_modes():
+    for mode in ("hold", "flat"):
+        spec, day = small(mode=mode, target=0)
+        st = State.start(spec, day, 20_000)
+        z = np.random.default_rng(5).standard_normal((20_000, day.n))
+        r = simulate(spec, day, rollout_advisor._never, z, st=st, reward="expected")["reward"]
+        one = State.start(spec, day, 1)
+        exact = float(rollout_advisor.hold_value(spec, day, one)[0])
+        assert abs(r.mean() - exact) < 4 * r.std() / np.sqrt(len(r)) + 1e-9
+
+
+def test_live_rule_respects_limits_and_holds_below_the_minimum():
+    spec, day = small()
+    dp = dp_solver.solve(spec, day, nb=3)
+    z = np.random.default_rng(6).standard_normal((500, day.n))
+    out = simulate(spec, day, rollout_advisor.live_rule(dp, 0.0), z, keep_paths=True)
+    assert out["spent"].max() <= spec.B_max and out["q_final"].min() >= 0
+    assert np.all(simulate(spec, day, rollout_advisor.live_rule(dp, 1e9), z, keep_paths=True)["u"] == 0)
+
+
+def test_lots_stay_close_to_the_share_by_share_solution():
+    day = gbm_day(50.0, 0.02, dt=30)
+    base = Spec(q0=1003, B_max=5000.0, cap=250, lam=2e-5, costs=CostModel(2e-4, 0.1, 0.0))
+    fine, coarse = dp_solver.solve(base, day, nb=3), dp_solver.solve(replace(base, lot=5), day, nb=3)
+    z = np.random.default_rng(7).standard_normal((4000, day.n))
+    a = simulate(base, day, fine.policy, z, reward="expected")["reward"].mean()
+    out = simulate(base, day, coarse.policy, z, reward="expected", keep_paths=True)
+    hold = simulate(base, day, rollout_advisor._never, z, reward="expected")["reward"].mean()
+    assert np.all(out["u"] % 5 == 0) and a - out["reward"].mean() < 0.01 * (a - hold)

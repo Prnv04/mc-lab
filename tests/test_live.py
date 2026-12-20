@@ -267,3 +267,38 @@ def test_a_new_server_answers_clearly_before_its_data_arrives(tmp_path, monkeypa
             assert r.status_code == 503 and "still being downloaded" in r.json()["detail"], url
     insights.clear_caches()
     daymodel.clear_caches()
+
+
+def test_missing_history_is_caught_up_even_when_the_start_is_slow(monkeypatch):
+    """A busy computer starts the scheduler late, and a sleeping one misses the nightly run."""
+    import threading
+    import time
+    from types import SimpleNamespace
+
+    from mclab.workers import scheduler as sch
+
+    ran, runs = threading.Event(), []
+
+    def run(reason):
+        refresh.last_start = time.monotonic()
+        runs.append(reason)
+        ran.set()
+
+    refresh = SimpleNamespace(run=run, behind=lambda: 3, behind_cached=lambda: 3, running=None, last_start=-1e9)
+    monkeypatch.setattr(sch, "alert", lambda *a, **k: None)
+    market = SimpleNamespace(mode="replay", freshness=lambda: {"stale": False})
+    w = sch.Workers(SimpleNamespace(market=market, refresh=refresh))
+    w.schedule_refresh()
+    time.sleep(1.5)  # longer than the scheduler's default grace time
+    w.sched.start()
+    try:
+        assert ran.wait(10) and runs == ["catch-up"]
+        w.watch()  # just tried: no second run
+        time.sleep(0.5)
+        assert len(runs) == 1
+        ran.clear()
+        refresh.last_start = time.monotonic() - sch.RETRY_REFRESH_S - 1
+        w.watch()
+        assert ran.wait(10) and len(runs) == 2
+    finally:
+        w.sched.shutdown(wait=False)

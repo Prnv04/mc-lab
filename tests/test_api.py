@@ -125,6 +125,43 @@ def test_budget_is_hard_even_if_the_rollout_misbehaves(monkeypatch):
 
 
 @needs_data
+@pytest.mark.parametrize(("target", "risk", "budget"), [("zero", "low", 0.0), ("zero", "high", 5000.0), ("initial", "high", 50000.0)])
+def test_flat_mode_ends_at_the_target(target, risk, budget):
+    """The last interval's advice closes the gap to the target, so following the app really ends the day flat."""
+    st = _state(minute=300.0)
+    s = st.advisor.create(sv.AdvisorSettings("SPY", 40, budget, eod_mode="flat", flat_target=target, risk=risk))
+    for minute in (300, 340, 380):
+        st.market.replay.seek(minute)
+        st.advisor.recommend(s.id)
+    st.market.replay.seek(386)
+    rec = st.advisor.recommend(s.id)
+    assert s.q == (0 if target == "zero" else 40) and rec["q_after"] == s.q
+    assert "end-of-day target" in rec["reason"] and s.spent <= budget
+    assert st.advisor.recommend(s.id) is rec  # once per interval
+
+
+@needs_data
+def test_flat_mode_says_so_when_the_budget_cannot_reach_the_target():
+    st = _state(minute=386.0)
+    s = st.advisor.create(sv.AdvisorSettings("SPY", 40, 1000.0, eod_mode="flat", flat_target="initial"))
+    s.q = 10  # as if 30 shares had been sold during the day; 1,000 USD buys one SPY share
+    rec = st.advisor.recommend(s.id)
+    assert rec["action"] == 1 and "buys only 1 of the 30 needed" in rec["reason"] and s.spent <= 1000.0
+
+
+@needs_data
+def test_large_positions_are_planned_in_lots():
+    st = _state(minute=60.0)
+    s = st.advisor.create(sv.AdvisorSettings("NVDA", 20_003, 50_000.0, risk="high"))
+    assert s.spec.lot > 1 and len(s.dp.q_grid) <= 1600
+    rec = st.advisor.recommend(s.id)
+    assert rec["label"] == "SELL" and rec["shares"] % s.spec.lot == 0 and s.q >= 0
+    assert st.advisor.create(sv.AdvisorSettings("SPY", 100, 10_000.0)).spec.lot == 1
+    with pytest.raises(ValueError, match="lots of"):
+        st.advisor.create(sv.AdvisorSettings("NVDA", 20_003, 0.0, max_shares_per_trade=1))
+
+
+@needs_data
 def test_paper_trading_outcome_logged():
     st = _state(minute=0.0)
     s = st.advisor.create(sv.AdvisorSettings("SPY", 50, 0.0, risk="high", interval_min=5))

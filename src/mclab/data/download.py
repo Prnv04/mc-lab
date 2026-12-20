@@ -19,12 +19,13 @@ import logging
 from pathlib import Path
 
 import pandas as pd
+import requests
 from dotenv import load_dotenv
 from tqdm import tqdm
 
 from mclab.config import ROOT, load_config, path, universe
 from mclab.data import manifest
-from mclab.data.sources import alpaca, fred, wikipedia
+from mclab.data.sources import alpaca, fred, treasury, wikipedia
 from mclab.data.sources import yfinance_src as yfs
 from mclab.data.store import (
     intraday_span,
@@ -199,10 +200,17 @@ def download_rates(start: str, end: str | None, scratch: bool) -> None:
     f = path("data_raw") / "fred" / sid / "data.parquet"
     cur = None if scratch else (pd.read_parquet(f) if f.exists() else _existing("rates_dgs3mo"))
     since = start if cur is None else (cur["date"].max() - pd.Timedelta(days=10)).strftime("%Y-%m-%d")
-    new = fred.series(sid, since, end)
+    src = "FRED CSV"
+    try:
+        new = fred.series(sid, since, end)
+    except requests.RequestException as e:
+        if sid != "DGS3MO":
+            raise
+        log.warning("FRED failed (%s); using the US Treasury's own file", type(e).__name__)
+        new, src = treasury.rate_3m(since, end), "US Treasury CSV"
     df = new if cur is None else pd.concat([cur, new], ignore_index=True)
     out = _overwrite(f, df.drop_duplicates("date", keep="last"), ["date"])
-    manifest.record(f"rates_{sid.lower()}", out, f, _src("FRED CSV", scratch), units="percent")
+    manifest.record(f"rates_{sid.lower()}", out, f, _src(src, scratch), units="percent")
 
 
 def _overwrite(f: Path, df: pd.DataFrame, keys: list[str]) -> pd.DataFrame:

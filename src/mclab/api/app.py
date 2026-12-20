@@ -57,8 +57,8 @@ class LabRun(BaseModel):
 
 class SessionIn(BaseModel):
     ticker: str
-    shares: int = Field(ge=0)
-    budget_usd: float = Field(ge=0, description="Max buy budget (USD): a hard cap on suggested buys, costs included")
+    shares: int = Field(ge=0, le=10_000_000)
+    budget_usd: float = Field(ge=0, le=1e9, description="Max buy budget (USD): a hard cap on suggested buys, costs included")
     interval_min: int = Field(5, ge=1, le=5)
     eod_mode: Literal["hold", "flat"] = "hold"
     flat_target: Literal["zero", "initial"] = "zero"

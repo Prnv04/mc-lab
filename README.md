@@ -44,7 +44,7 @@ Next.js (App Router, TypeScript, Tailwind v4) in `web/`, talking to the API abov
 - Market: S&P 100 heatmap, VIX level and term structure, P(up) and 90% range per stock. Uses completed sessions only.
 - Stock: fan chart, P(up), range, VaR/ES, simulated paths, histogram, the previous session's forecast against what happened, and option prices (Monte Carlo, Black-Scholes, market). Simulation error and model uncertainty are shown separately.
 - VR Lab: equal-cost race of the variance-reduction methods, streamed.
-- Advisor: BUY/SELL/HOLD with the risk-adjusted gain of the plan over holding to the close and its 90% interval, budget gauge, simulated P&L to the close (follow the advice vs hold), and a picker for the day to replay.
+- Advisor: BUY/SELL/HOLD with the risk-adjusted gain of the plan over holding to the close and its 90% interval, budget gauge, simulated P&L to the close (follow the advice vs hold), and a picker for the day to replay. Very large positions are planned in lots of several shares; "flat by the close" ends with the trade that reaches the target.
 - Accuracy: measured forecast and advisor results. Methodology: the method and its limits. Settings: advisor defaults, password, and (for administrators) invites.
 
 The app only advises; it never places orders.
@@ -80,7 +80,7 @@ The advisor only advises: no broker trading or order endpoint is ever called (a 
 
 ## Live mode (Phase 8)
 
-Prices come from the Alpaca IEX market-data stream, with 1-minute bars fetched to fill gaps after a disconnect. If prices stop for too long, the site shows a banner, forecasts stop updating and the advisor says PAUSED instead of advising on old prices. Half days and closed days follow the NYSE calendar. The stored history is refreshed every weekday at 18:30 New York time, and at start if sessions are missing; models are refitted from it for the next session. `MCLAB_DATA_DIR` keeps the live app's data apart from the experiments' data.
+Prices come from the Alpaca IEX market-data stream, with 1-minute bars fetched to fill gaps after a disconnect. If prices stop for too long, the site shows a banner, forecasts stop updating and the advisor says PAUSED instead of advising on old prices. Half days and closed days follow the NYSE calendar. The stored history is refreshed every weekday at 18:30 New York time, and whenever sessions are missing (after a restart, or if the computer was asleep); models are refitted from it for the next session. `MCLAB_DATA_DIR` keeps the live app's data apart from the experiments' data.
 
 ## Accounts (Phase 9)
 

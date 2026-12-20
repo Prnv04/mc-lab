@@ -103,6 +103,10 @@ export default function Methodology() {
             the plan beats holding to the close by more than $1. Otherwise the advice is HOLD. The $1 applies to the whole
             plan, because the plan often sells in several steps that are each worth little.
           </p>
+          <p>
+            If you choose to be flat by the close, the last suggestion of the day is the trade that gets you to your target,
+            without the $1 test. Very large positions are planned in lots, so suggestions are multiples of, say, 14 shares.
+          </p>
           <p>The max buy budget is a hard limit, costs included. Sales do not refill it. The app never sends an order anywhere.</p>
         </Sec>
         <Sec id="limits" title="Limitations">
