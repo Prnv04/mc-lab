@@ -44,7 +44,7 @@ Next.js (App Router, TypeScript, Tailwind v4) in `web/`, talking to the API abov
 - Market: S&P 100 heatmap, VIX level and term structure, P(up) and 90% range per stock. Uses completed sessions only.
 - Stock: fan chart, P(up), range, VaR/ES, simulated paths, histogram, the previous session's forecast against what happened, and option prices (Monte Carlo, Black-Scholes, market). Simulation error and model uncertainty are shown separately.
 - VR Lab: equal-cost race of the variance-reduction methods, streamed.
-- Advisor: BUY/SELL/HOLD with the risk-adjusted gain of the plan over holding to the close and its 90% interval, budget gauge, simulated P&L to the close (follow the advice vs hold), and a picker for the day to replay. Very large positions are planned in lots of several shares; "flat by the close" ends with the trade that reaches the target.
+- Advisor: BUY/SELL/HOLD with the risk-adjusted gain of the plan over holding to the close and its 90% interval, budget gauge, simulated P&L to the close (follow the advice vs hold), and a picker for the day to replay. If you did not follow a suggestion, enter the shares you really hold and the next one starts from there. In live mode, running sessions survive a restart of the server. Very large positions are planned in lots of several shares; "flat by the close" ends with the trade that reaches the target.
 - Accuracy: measured forecast and advisor results. Methodology: the method and its limits. Settings: advisor defaults, password, and (for administrators) invites.
 
 The app only advises; it never places orders.

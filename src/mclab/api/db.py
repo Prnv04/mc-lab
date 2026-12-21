@@ -51,9 +51,12 @@ class DB:
         self.lock = threading.Lock()
         with self.lock:
             self.conn.executescript(SCHEMA)
-            if "user_id" not in {r["name"] for r in self.conn.execute("PRAGMA table_info(sessions)")}:
-                self.conn.execute("ALTER TABLE sessions ADD COLUMN user_id INTEGER NOT NULL DEFAULT 0")
-                self.conn.commit()
+            for table, col, kind in (("sessions", "user_id", "INTEGER NOT NULL DEFAULT 0"),
+                                     ("sessions", "stopped", "INTEGER NOT NULL DEFAULT 0"),
+                                     ("sessions", "state", "TEXT"), ("recommendations", "rec", "TEXT")):
+                if col not in {r["name"] for r in self.conn.execute(f"PRAGMA table_info({table})")}:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
+            self.conn.commit()
 
     def run(self, sql: str, args: tuple = ()) -> int:
         with self.lock, self.conn:
@@ -78,6 +81,23 @@ class DB:
             self.conn.execute("INSERT INTO sessions (id, created, mode, session, ticker, settings, user_id) "
                               "VALUES (?,?,?,?,?,?,?)",
                               (sid, created, mode, session, ticker, json.dumps(settings), user_id))
+
+    def save_state(self, sid: str, state: dict[str, Any]) -> None:
+        """Holdings and budget of a running session, so that a restarted server can carry on with it."""
+        self.run("UPDATE sessions SET state = ? WHERE id = ?", (json.dumps(state), sid))
+
+    def stop_session(self, sid: str) -> None:
+        self.run("UPDATE sessions SET stopped = 1 WHERE id = ?", (sid,))
+
+    def resumable(self, session: str) -> list[dict[str, Any]]:
+        """Live sessions of ``session`` that were not stopped, oldest first, with the advice they gave."""
+        rows = self.all("SELECT * FROM sessions WHERE mode = 'live' AND session = ? AND stopped = 0 "
+                        "AND state IS NOT NULL ORDER BY created", (session,))
+        for r in rows:
+            r["settings"], r["state"] = json.loads(r["settings"]), json.loads(r["state"])
+            r["history"] = [json.loads(x["rec"]) for x in self.all(
+                "SELECT rec FROM recommendations WHERE session_id = ? AND rec IS NOT NULL ORDER BY id", (r["id"],))]
+        return rows
 
     def add_recommendation(self, row: dict[str, Any]) -> int:
         row = dict(row)
@@ -114,6 +134,7 @@ class DB:
         out = [dict(r) for r in rows]
         for r in out:
             r["state"] = json.loads(r["state"] or "{}")
+            del r["rec"]  # the full record behind the page, only needed to resume a session
         return out
 
     def record(self) -> dict[str, Any]:

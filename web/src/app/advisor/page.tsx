@@ -85,6 +85,14 @@ export default function AdvisorPage() {
     setSessions((old) => old.filter((s) => s.session_id !== id));
   };
 
+  const correct = async (id: string, shares: number) => {
+    await put<AdvisorSummary>(`/advisor/${id}/holdings`, { shares });
+    await get<Recommendation>(`/advisor/${id}/recommendation`); // near the close a flat plan works its final trade out again
+    const s = await get<AdvisorSummary>(`/advisor/${id}`);
+    setRecs((old) => ({ ...old, [id]: s.history }));
+    setSessions((old) => old.map((x) => (x.session_id === id ? s : x)));
+  };
+
   const start = async (e: React.FormEvent) => {
     e.preventDefault();
     if (form.budget_usd === "") {
@@ -119,7 +127,7 @@ export default function AdvisorPage() {
           Suggestions only: nothing is ever sent to a broker. Each interval the advisor compares every allowed trade
           on the same simulated paths. It suggests one only if trading now beats waiting, and if the plan for the rest
           of the day beats holding to the close by more than $1, counting both costs and risk. The plan often sells in several small steps. Suggested buys never exceed your max buy budget, costs included. The session assumes you
-          follow the advice (paper trading).
+          follow the advice; if you did something else, enter the shares you really hold on its card.
           {status?.mode === "replay" && " Replay Mode: the day is replayed from stored 1-minute bars; use the controls at the top to change speed."}
         </p>
       </div>
@@ -201,7 +209,7 @@ export default function AdvisorPage() {
       <AnimatePresence>
         {sessions.map((s) => (
           <motion.div key={s.session_id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-            <HoldingCard summary={s} recs={recs[s.session_id] ?? []} setGlow={setGlow} onStop={() => stop(s.session_id)} />
+            <HoldingCard summary={s} recs={recs[s.session_id] ?? []} setGlow={setGlow} onStop={() => stop(s.session_id)} onCorrect={(n) => correct(s.session_id, n)} />
           </motion.div>
         ))}
       </AnimatePresence>
@@ -220,7 +228,43 @@ function Field({ label, info, children }: { label: string; info?: string; childr
   );
 }
 
-function HoldingCard({ summary, recs, setGlow, onStop }: { summary: AdvisorSummary; recs: Recommendation[]; setGlow: (x: number | null) => void; onStop: () => void }) {
+/** The advisor assumes its advice was followed; this is where the user says what they really hold. */
+function RealHolding({ held, onSave }: { held: number; onSave: (shares: number) => Promise<void> }) {
+  const [text, setText] = useState<string | null>(null); // null: closed
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  if (text === null) {
+    return <button onClick={() => { setText(String(held)); setErr(null); }} className="rounded-md bg-surface-2 px-2 py-1 text-xs text-muted hover:bg-border hover:text-text">I hold a different number</button>;
+  }
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!/^\d+$/.test(text.trim())) return setErr("Enter a whole number of shares, 0 or more.");
+    setBusy(true);
+    try {
+      await onSave(Number(text));
+      setText(null);
+    } catch (x) {
+      setErr(String((x as Error).message ?? x));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form onSubmit={save} className="space-y-2 rounded-md border border-border p-3 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-2 text-muted">Shares I hold now
+          <input autoFocus inputMode="numeric" value={text} onChange={(e) => setText(e.target.value)} className="num w-24 rounded-md border border-border bg-surface-2 px-2 py-1 text-text" />
+        </label>
+        <button type="submit" disabled={busy} className="rounded-md bg-accent px-2 py-1 font-medium text-bg disabled:opacity-50">{busy ? "Saving..." : "Save"}</button>
+        <button type="button" onClick={() => setText(null)} className="rounded-md bg-surface-2 px-2 py-1 text-muted hover:bg-border hover:text-text">Cancel</button>
+      </div>
+      <p className="text-muted">The next suggestion starts from this number. The buy budget does not change: it counts the buys suggested so far, followed or not.</p>
+      {err && <ErrorNote text={err} />}
+    </form>
+  );
+}
+
+function HoldingCard({ summary, recs, setGlow, onStop, onCorrect }: { summary: AdvisorSummary; recs: Recommendation[]; setGlow: (x: number | null) => void; onStop: () => void; onCorrect: (shares: number) => Promise<void> }) {
   const { status } = useMarket();
   const ticker = String(summary.settings.ticker);
   const dt = Number(summary.settings.interval_min);
@@ -322,7 +366,7 @@ function HoldingCard({ summary, recs, setGlow, onStop }: { summary: AdvisorSumma
           </div>
 
           <dl className="num grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-            <dt className="text-muted">Shares (after advice)</dt><dd className="text-right">{qNow}</dd>
+            <dt className="text-muted">{rec?.corrected ? "Shares (as you entered)" : "Shares (after advice)"}</dt><dd className="text-right">{qNow}</dd>
             <dt className="text-muted">Next update</dt>
             <dd className="text-right">{rec?.label === "CLOSED" ? "session over" : rec?.label === "PAUSED" ? "when prices are current" : secs == null ? "paused" : `in ${secs}s (${nextMin.toFixed(1)} min of session)`}</dd>
             <dt className="text-muted">Advice at</dt><dd className="text-right">{rec ? clock(rec.minute) : "-"} ({summary.mode})</dd>
@@ -331,6 +375,7 @@ function HoldingCard({ summary, recs, setGlow, onStop }: { summary: AdvisorSumma
             <dt className="text-muted">Max per trade</dt><dd className="text-right">{summary.cap.toLocaleString()} shares{(summary.lot ?? 1) > 1 ? `, in lots of ${summary.lot}` : ""}</dd>
             {rec?.cost != null && (<><dt className="text-muted">Est. cost of this trade</dt><dd className="text-right">{usd(rec.cost)}</dd></>)}
           </dl>
+          {rec && rec.label !== "CLOSED" && <RealHolding held={qNow} onSave={onCorrect} />}
           <p className="text-[11px] text-muted">{rec?.inputs ? `Data: ${rec.inputs.data}. Drift: ${rec.inputs.drift}.` : ""} {rec?.disclaimer}</p>
         </div>
         <div className="min-w-0">
@@ -354,7 +399,7 @@ function HoldingCard({ summary, recs, setGlow, onStop }: { summary: AdvisorSumma
               </tbody>
             </table>
           </div>
-          <OutlookChart sessionId={summary.session_id} stamp={rec ? rec.minute : undefined} closed={rec?.label === "CLOSED" || rec?.label === "PAUSED"} />
+          <OutlookChart sessionId={summary.session_id} stamp={rec ? `${rec.minute}-${qNow}` : undefined} closed={rec?.label === "CLOSED" || rec?.label === "PAUSED"} />
         </div>
       </div>
     </section>

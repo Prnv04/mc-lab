@@ -151,6 +151,7 @@ class Workers:
 
     def advisor(self) -> None:
         adv, m = self.s.advisor, self.s.market
+        adv.resume()
         for sid, sess in list(adv.sessions.items()):
             if sess.closed:
                 continue

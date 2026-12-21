@@ -9,7 +9,7 @@ import { EChart } from "./echart";
 import { ErrorNote, Info, Skeleton } from "./ui";
 
 /** Simulated P&L from now to the close: follow the advice policy vs hold. Refetched after each suggestion. */
-export function OutlookChart({ sessionId, stamp, closed }: { sessionId: string; stamp: number | undefined; closed: boolean }) {
+export function OutlookChart({ sessionId, stamp, closed }: { sessionId: string; stamp: string | undefined; closed: boolean }) {
   const [o, setO] = useState<Outlook | null>(null);
   const [err, setErr] = useState<string | null>(null);
 

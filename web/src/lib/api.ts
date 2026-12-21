@@ -143,6 +143,7 @@ export type Recommendation = {
   spend?: number;
   q: number;
   q_after?: number;
+  corrected?: boolean; // the user reported a different holding after this advice
   budget_left: number;
   budget_left_after?: number;
   budget_max: number;

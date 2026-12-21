@@ -226,6 +226,55 @@ def test_advice_pauses_on_stale_prices_and_resumes(at):
         adv.create(sv.AdvisorSettings("SPY", 10, 1000.0))
 
 
+@needs_data
+def test_a_restarted_server_resumes_live_sessions(at, tmp_path):
+    px = float(daymodel.full_bars("SPY")["close"].iloc[-1])
+    path_ = px * np.exp(np.cumsum(np.random.default_rng(0).normal(0, 5e-4, 90)))
+
+    def server() -> sv.Advisor:
+        m = mk.Market()
+        m.loader = lambda t: pd.DataFrame({"minute": range(90), "open": path_, "high": path_, "low": path_, "close": path_, "volume": 1.0})
+        m.ensure("SPY")
+        m.add_trade("SPY", px, ny("2026-12-14 11:00"))
+        return sv.Advisor(m, DB(tmp_path / "x.sqlite"), n_paths=256, n_rep=2)
+
+    one = server()
+    a, b, stopped = (one.create(sv.AdvisorSettings("SPY", n, 1000.0, risk="high"), user_id=n) for n in (100, 50, 20))
+    first = one.recommend(a.id)
+    assert first["label"] == "SELL"
+    one.recommend(b.id)
+    one.set_holdings(b.id, 48)
+    one.stop(stopped.id)
+
+    two = server()
+    assert two.resume() == 2 and two.resume() == 0
+    assert set(two.sessions) == {a.id, b.id}
+    x, y = two.sessions[a.id], two.sessions[b.id]
+    assert (x.q, x.b, x.spent, x.last_t, x.user_id) == (a.q, a.b, a.spent, a.last_t, 100)
+    assert x.spec == a.spec and np.array_equal(x.dp.V, a.dp.V)
+    assert two.recommend(a.id) == first  # already advised in this interval: the same advice, not a second trade
+    assert y.q == 48 and y.history[-1]["q_after"] == 48
+
+    at("2026-12-15 11:00")  # the next day nothing is resumed
+    three = server()
+    assert three.resume() == 0 and not three.sessions
+
+
+@needs_data
+def test_resuming_is_tried_again_when_prices_are_not_there_yet(at, tmp_path, monkeypatch):
+    m = mk.Market()
+    adv = sv.Advisor(m, DB(tmp_path / "x.sqlite"))
+    adv.db.add_session("s1", "2026-12-14", "live", "2026-12-14", "SPY",
+                       {**sv.AdvisorSettings("SPY", 10, 0.0).__dict__, "S_open": 700.0}, 0)
+    adv.db.save_state("s1", {"q": 9, "b": 0.0, "spent": 0.0, "last_t": 3})
+    assert adv.resume() == 0 and adv.resumed_for is None  # no prices yet
+    m.loader = lambda t: pd.DataFrame([[0, 700.0, 700.0, 700.0, 700.0, 1.0]], columns=mk.BAR_COLS)
+    assert adv.resume() == 0  # waits before trying again
+    monkeypatch.setattr(sv, "RESUME_RETRY_S", 0.0)
+    adv.resume_after = 0.0
+    assert adv.resume() == 1 and adv.sessions["s1"].q == 9
+
+
 def test_backup_and_restore(tmp_path, monkeypatch):
     from mclab.workers import refresh, restore
 

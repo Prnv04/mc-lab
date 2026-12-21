@@ -120,6 +120,11 @@
 - The report (`paper/main.tex`) is unchanged: its Algorithm 1 describes the app's earlier per-trade minimum, and its E7 numbers are for the full plan (0.424), not the live rule (0.530).
 - Makefile: `api-live` uses `data/live`, so it can no longer change the experiments' data; `make exp`, `make figures` and `make all` exist.
 
+## Second review (2026-12-20)
+- The advisor assumed every suggestion was followed, with no way to say otherwise. Each card now has "I hold a different number" (`PUT /advisor/{sid}/holdings`); the next suggestion starts from the real holding. The buy budget is not refilled by a skipped buy: it counts suggested buys, so their total stays within `B_max` whatever is reported (tested).
+- Restarting the server during a live day lost the running advisor sessions. Holdings, budget and past advice are now stored, and today's sessions are resumed with the policy solved again (`Advisor.resume`). Replay sessions are not resumed, because a restart rewinds the replay clock. Tested with a simulated clock; not yet seen on a real trading day.
+- All pages fit a 390 px phone screen (Methodology and Settings had not been checked before).
+
 ## Decisions
 - E7's 1 USD minimum is the product's rule, not the optimum: the full plan cuts more risk. The minimum stays because it avoids trading when the whole day's plan is worth less than 1 USD to the user.
 - Phase 10: the workers run inside the API process and the database is SQLite, instead of PLAN.md's separate worker and Postgres. A small invited group fits in one process, and there is less to run and back up.
@@ -168,7 +173,7 @@
 - Phase 5: E7 replays the real 1-minute prices (the shocks are backed out from the real path, and the script checks the P&L matches); the spread is the Abdi-Ranaldo estimate from the previous 20 sessions, clipped to 0.5-20 bp, since quotes are not in the data.
 - Phase 5: E5's bias test includes the reference value's own standard error; without it the combined estimator showed a spurious bias_z of -15.
 - Phase 6: ensemble forecasts in the API use equal weights over HAR-RV-IV, GJR-GARCH-t and GBM (63-day volatility), refitted on demand from the stored panel; the CRPS-weighted 6-model ensemble of E4 needs the scoring history and is left for Track B. Multi-day horizons add the next-day variance per day (flat term structure) with normal shocks; the response says so in `notes`.
-- Phase 6: advisor sessions assume the advice is followed (paper trading) to update holdings and budget; sessions are in memory (the log is in SQLite). Short selling is refused with a clear message (the exact solver keeps holdings at 0 or more). (Settings with a very large position used to be refused; they are now planned in lots, see "Review before hand-over".)
+- Phase 6: advisor sessions assume the advice is followed (paper trading) to update holdings and budget; sessions are in memory (the log is in SQLite; since 2026-12-20 live sessions are resumed after a restart and the holding can be corrected). Short selling is refused with a clear message (the exact solver keeps holdings at 0 or more). (Settings with a very large position used to be refused; they are now planned in lots, see "Review before hand-over".)
 - Phase 6: live ingest polls today's IEX bars every 60 s instead of holding a websocket (Track A minimal; Alpaca websocket streaming is Phase 8 hardening). Rest-of-day volume and spread still come from the stored SIP history.
 - Phase 6: each rollout advice takes about 2.5 to 4 s (2,048 paths x 8 randomizations), so at 60x replay advice can lag its interval by a few session minutes; at 1x to 10x it is on time.
 - Phase 6: the advice CI is often very narrow (e.g. [4.65, 4.65] USD): with zero drift and the martingale control variate the numerical error is below a cent. That interval is numerical error only; model error (volatility, spread) is not in it.

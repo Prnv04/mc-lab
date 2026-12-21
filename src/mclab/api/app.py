@@ -67,6 +67,10 @@ class SessionIn(BaseModel):
     max_shares_per_trade: int | None = Field(None, ge=1)
 
 
+class HoldingsNow(BaseModel):
+    shares: int = Field(ge=0, le=10_000_000)
+
+
 class Login(BaseModel):
     name: str = Field(max_length=64)
     password: str = Field(max_length=auth.MAX_PASSWORD)
@@ -557,20 +561,27 @@ def create_app(state: AppState | None = None, workers: bool = True) -> FastAPI:
 
     def session_or_404(sid: str, request: Request) -> str:
         if not owned(sid, me(request)):  # someone else's session looks the same as a missing one
-            raise HTTPException(404, "unknown advisor session (sessions live in memory; create a new one)")
+            raise HTTPException(404, "unknown advisor session (it was stopped, or it was for another day); start a new one")
         return sid
 
     @app.get("/advisor/sessions")
     def advisor_sessions(request: Request) -> list[dict[str, Any]]:
-        """The user's sessions for the day on screen, newest first (so a page reload keeps them)."""
+        """The user's sessions for the day on screen, newest first (so a page reload or server restart keeps them)."""
+        S().advisor.resume()
         adv, day = S().advisor, S().market.session()
         return [adv.summary(k) for k, x in reversed(list(adv.sessions.items()))
                 if x.user_id == me(request).id and x.session == day]
 
     @app.delete("/advisor/{sid}")
     def advisor_stop(sid: str, request: Request) -> dict[str, Any]:
-        S().advisor.sessions.pop(session_or_404(sid, request))
+        S().advisor.stop(session_or_404(sid, request))
         return {"ok": True}
+
+    @app.put("/advisor/{sid}/holdings")
+    async def advisor_holdings(sid: str, b: HoldingsNow, request: Request) -> dict[str, Any]:
+        """What the user really holds now, when they did not follow the last advice exactly."""
+        await view(S().advisor.set_holdings, session_or_404(sid, request), b.shares)
+        return S().advisor.summary(sid)
 
     @app.get("/advisor/{sid}")
     def advisor_summary(sid: str, request: Request) -> dict[str, Any]:

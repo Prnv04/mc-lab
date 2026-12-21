@@ -7,12 +7,14 @@ ever places an order: the advisor only advises.
 
 from __future__ import annotations
 
+import json
+import logging
 import math
 import threading
 import time
 import uuid
 from collections.abc import Iterator
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from typing import Any, Literal
 
 import numpy as np
@@ -31,12 +33,14 @@ from mclab.rl.env import Spec, State, default_cap, lam_from_gamma, project
 from mclab.rl.market import Day
 from mclab.rl.rollout_advisor import advise
 
+log = logging.getLogger(__name__)
 CFG = load_config()
 ADV = CFG["advisor"]
 HORIZON_DAYS = {"eod": 0, "1d": 1, "1w": 5, "1m": 21}
 FAN_LEVELS = (0.05, 0.25, 0.50, 0.75, 0.95)
 DISCLAIMER = "Model-based suggestion, not financial advice; no order is ever placed."
 MAX_PER_USER, MAX_RUNNING = 6, 24  # advisor sessions at once (each update takes a few seconds of CPU)
+RESUME_RETRY_S = 30.0
 MAX_LEVELS = 1500  # share levels in the solver at 5-minute decisions (about 15 s); larger positions trade in lots
 
 
@@ -230,6 +234,9 @@ class Advisor:
         self.market, self.db = market, db
         self.sessions: dict[str, AdvisorSession] = {}
         self.n_paths, self.n_rep = n_paths, n_rep
+        self.resume_lock = threading.Lock()
+        self.resumed_for: pd.Timestamp | None = None
+        self.resume_after = 0.0
 
     def create(self, s: AdvisorSettings, user_id: int = 0) -> AdvisorSession:
         s.validate()
@@ -246,19 +253,88 @@ class Advisor:
         if fresh["stale"]:
             raise ValueError(f"live prices are not current, so the advisor cannot start: {fresh['reason']}")
         session = self.market.session()
-        di = daymodel.day_inputs(s.ticker, session)
         S_open = self.market.open_price(s.ticker) or self.market.last_price(s.ticker)[0]
-        day = build_day(di, S_open, s.interval_min)
-        spec = make_spec(s, day, di.half_spread)
-        dp = dp_solver.solve(spec, day, nb=3)
-        sess = AdvisorSession(uuid.uuid4().hex[:12], s, session, self.market.mode, spec, day, dp, S_open,
-                              q=s.shares, b=float(s.budget_usd), user_id=user_id)
+        sess = self._solve(uuid.uuid4().hex[:12], s, session, S_open, user_id)
+        spec = sess.spec
         for old in [k for k, x in list(self.sessions.items()) if x.session != session]:
             del self.sessions[old]  # other days' sessions hold large tables; their advice stays in the log
         self.sessions[sess.id] = sess
         self.db.add_session(sess.id, pd.Timestamp.now().isoformat(), sess.mode, str(session.date()), s.ticker,
-                            {**s.__dict__, "half_spread": di.half_spread, "S_open": S_open, "lam": spec.lam,
+                            {**s.__dict__, "half_spread": spec.costs.half_spread, "S_open": S_open, "lam": spec.lam,
                              "cap": spec.cap}, user_id)
+        self._save(sess)
+        return sess
+
+    def _solve(self, sid: str, s: AdvisorSettings, session: pd.Timestamp, S_open: float, user_id: int) -> AdvisorSession:
+        di = daymodel.day_inputs(s.ticker, session)
+        day = build_day(di, S_open, s.interval_min)
+        spec = make_spec(s, day, di.half_spread)
+        return AdvisorSession(sid, s, session, self.market.mode, spec, day, dp_solver.solve(spec, day, nb=3), S_open,
+                              q=s.shares, b=float(s.budget_usd), user_id=user_id)
+
+    def _save(self, sess: AdvisorSession) -> None:
+        self.db.save_state(sess.id, {"q": sess.q, "b": sess.b, "spent": sess.spent, "last_t": sess.last_t})
+
+    def stop(self, sid: str) -> None:
+        self.db.stop_session(sid)
+        self.sessions.pop(sid, None)
+
+    def resume(self) -> int:
+        """After a server restart during live trading hours: carry on with today's sessions.
+
+        Holdings, the budget left and past advice come from the log; the policy is solved again. (A replay
+        restarts its clock, so its sessions are not resumed.) Failures are tried again after 30 seconds.
+        """
+        if self.market.mode != "live" or not self.market.is_open() or self.resumed_for == self.market.session():
+            return 0
+        with self.resume_lock:
+            session = self.market.session()
+            if self.resumed_for == session or time.monotonic() < self.resume_after:
+                return 0
+            n, failed = 0, 0
+            for row in self.db.resumable(str(session.date())):
+                if row["id"] in self.sessions:
+                    continue
+                try:
+                    s = AdvisorSettings(**{f.name: row["settings"][f.name] for f in fields(AdvisorSettings)})
+                    self.market.ensure(s.ticker)
+                    sess = self._solve(row["id"], s, session, float(row["settings"]["S_open"]), row["user_id"])
+                    x = row["state"]
+                    sess.q, sess.b, sess.spent, sess.last_t = int(x["q"]), float(x["b"]), float(x["spent"]), int(x["last_t"])
+                    sess.history = row["history"]
+                    if sess.history and sess.history[-1]["q_after"] != sess.q:
+                        sess.history[-1].update(q_after=sess.q, corrected=True)
+                    self.sessions[sess.id] = sess
+                    n += 1
+                except Exception as e:
+                    failed += 1
+                    log.warning("could not resume advisor session %s: %s", row["id"], e)
+            if failed:
+                self.resume_after = time.monotonic() + RESUME_RETRY_S
+            else:
+                self.resumed_for = session
+            return n
+
+    def set_holdings(self, sid: str, shares: int) -> AdvisorSession:
+        """The user did not follow the last advice exactly: plan from the shares they really hold.
+
+        The buy budget is left alone. It counts the buys the app has suggested, so the hard limit on their
+        total holds whatever the user reports.
+        """
+        sess = self.sessions[sid]
+        with sess.lock:
+            if sess.closed or self.market.session() != sess.session or self.market.minute() >= self.market.session_minutes():
+                raise ValueError("this advisor session is over")
+            top = int(sess.dp.q_grid[-1])
+            if not 0 <= shares <= top:
+                raise ValueError(f"this session's plan covers 0 to {top:,} shares; for more, start a new session with "
+                                 "your current holding")
+            sess.q = int(shares)
+            if sess.history:
+                sess.history[-1].update(q_after=sess.q, corrected=True)
+            if sess.spec.mode == "flat" and sess.last_t == sess.day.n - 1:
+                sess.last_t -= 1  # the final trade depends on the holding: work it out again
+            self._save(sess)
         return sess
 
     def decision_index(self, sess: AdvisorSession) -> int:
@@ -338,13 +414,15 @@ class Advisor:
             "session_id", "mode", "session", "ticker", "minute", "t", "price", "q", "budget_left", "action",
             "gain", "gain_lo", "gain_hi", "cost", "reason")} | {
             "created": pd.Timestamp.now().isoformat(),
-            "state": {"t": t, "S": S, "q": sess.q, "b": sess.b, "spent": sess.spent}})
+            "state": {"t": t, "S": S, "q": sess.q, "b": sess.b, "spent": sess.spent},
+            "rec": json.dumps(rec | {"q_after": sess.q + u, "budget_left_after": sess.b - spend})})
         sess.q += u
         sess.b -= spend
         sess.spent += spend
         sess.last_t = t
         rec.update({"q_after": sess.q, "budget_left_after": sess.b})
         sess.history.append(rec)
+        self._save(sess)
         return rec
 
     def _final_trade(self, sess: AdvisorSession, t: int, S: float, src: str) -> dict[str, Any]:

@@ -150,6 +150,41 @@ def test_flat_mode_says_so_when_the_budget_cannot_reach_the_target():
 
 
 @needs_data
+def test_real_holdings_replace_the_assumed_ones(client):
+    """The user skipped the trade: the next advice starts from what they hold, and the buy budget is not refilled."""
+    adv, clock = client.state_obj.advisor, client.state_obj.market.replay
+    r = client.post("/advisor/session", json={"ticker": "SPY", "shares": 100, "budget_usd": 0, "risk": "high"})
+    sid = r.json()["session_id"]
+    rec = client.get(f"/advisor/{sid}/recommendation").json()
+    assert rec["label"] == "SELL" and rec["q_after"] < 100
+    s = client.put(f"/advisor/{sid}/holdings", json={"shares": 100}).json()
+    assert s["q"] == 100 and s["history"][-1]["q_after"] == 100 and s["history"][-1]["corrected"]
+    assert client.get(f"/advisor/{sid}/recommendation").json()["shares"] == rec["shares"]  # same interval, same advice
+    clock.seek(65)
+    again = client.get(f"/advisor/{sid}/recommendation").json()
+    clock.seek(60)
+    assert again["q"] == 100 and again["label"] == "SELL"
+    assert client.put(f"/advisor/{sid}/holdings", json={"shares": 5000}).status_code == 422  # beyond the plan
+    assert client.put(f"/advisor/{sid}/holdings", json={"shares": -1}).status_code == 422
+    assert client.put("/advisor/nope/holdings", json={"shares": 1}).status_code == 404
+    assert client.delete(f"/advisor/{sid}").status_code == 200 and sid not in adv.sessions
+
+
+@needs_data
+def test_suggested_buys_stay_within_the_budget_whatever_the_user_reports():
+    """Skipping buys must not refill the budget: the total the app suggests stays below B_max."""
+    st = _state(minute=386.0)
+    s = st.advisor.create(sv.AdvisorSettings("SPY", 40, 6000.0, eod_mode="flat", flat_target="initial"))
+    s.q, total = 0, 0.0
+    for _ in range(4):  # the last interval's trade is worked out again after each correction
+        rec = st.advisor.recommend(s.id)
+        total += rec["spend"]
+        assert s.b >= 0 and total <= 6000.0 + 1e-9
+        st.advisor.set_holdings(s.id, 0)
+    assert total > 0
+
+
+@needs_data
 def test_large_positions_are_planned_in_lots():
     st = _state(minute=60.0)
     s = st.advisor.create(sv.AdvisorSettings("NVDA", 20_003, 50_000.0, risk="high"))
