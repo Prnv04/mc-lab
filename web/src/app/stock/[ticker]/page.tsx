@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EChartsOption } from "echarts";
 import { Bar, clock, Forecast, get, pct, post, Quote, TickerState, usd, VixView } from "@/lib/api";
 import { stepVariances } from "@/lib/fan";
@@ -56,12 +56,16 @@ export default function StockPage() {
   const [err, setErr] = useState<string | null>(null);
   const [run, setRun] = useState(0);
 
+  const shown = useRef(ticker); // a slow answer for the previous stock must not replace this one
+  shown.current = ticker;
   const refresh = useCallback(() => {
     get<Quote>(`/quote/${ticker}`).then((q) => {
+      if (shown.current !== ticker) return;
       setQuote(q);
       setGlow(q.change_pct);
-    }).catch((e) => setErr(String(e.message ?? e)));
+    }).catch((e) => { if (shown.current === ticker) setErr(String(e.message ?? e)); });
     get<{ bars: Bar[]; session: string }>(`/bars/${ticker}`).then((b) => {
+      if (shown.current !== ticker) return;
       setBars(b.bars);
       setSession(b.session);
     }).catch(() => undefined);
@@ -121,7 +125,7 @@ export default function StockPage() {
 
   useEffect(() => {
     if (!ready) return;
-    get<Forecast>(`/forecast/${ticker}?horizon=eod&model=ensemble`).then(setEod).catch(() => undefined);
+    get<Forecast>(`/forecast/${ticker}?horizon=eod&model=ensemble`).then((f) => { if (shown.current === ticker) setEod(f); }).catch(() => undefined);
   }, [ticker, ready, day, apiDown]);
 
   useEffect(() => {
@@ -145,7 +149,7 @@ export default function StockPage() {
     const total = counts.reduce((a, b) => a + b, 0);
     return {
       tooltip: { trigger: "axis", valueFormatter: (v) => pct(Number(v), 2) },
-      xAxis: { type: "value", min: edges[0], max: edges[edges.length - 1], axisLabel: { formatter: (v: number) => v.toFixed(0) } },
+      xAxis: { type: "value", min: edges[0], max: edges[edges.length - 1], axisLabel: { showMinLabel: false, showMaxLabel: false, formatter: (v: number) => v.toFixed(0) } },
       yAxis: { type: "value", axisLabel: { formatter: (v: number) => pct(v, 0) } },
       series: [
         {
@@ -171,7 +175,7 @@ export default function StockPage() {
     const x = fc.fan.map((f) => f.t);
     const band = (lo: keyof Forecast["fan"][number], hi: keyof Forecast["fan"][number], name: string, a: number) => [
       { name, type: "line" as const, stack: name, data: fc.fan.map((f) => f[lo] as number), lineStyle: { opacity: 0 }, symbol: "none" },
-      { name, type: "line" as const, stack: name, data: fc.fan.map((f) => (f[hi] as number) - (f[lo] as number)), lineStyle: { opacity: 0 }, symbol: "none", areaStyle: { color: `rgba(56,189,248,${a})` } },
+      { name, type: "line" as const, stack: name, data: fc.fan.map((f) => (f[hi] as number) - (f[lo] as number)), lineStyle: { opacity: 0 }, symbol: "none", areaStyle: { color: `rgba(157,178,255,${a})` } },
     ];
     return {
       legend: { show: false },
@@ -186,6 +190,7 @@ export default function StockPage() {
     };
   }, [fc]);
 
+  const steps = useMemo(() => (fc ? stepVariances(fc.fan) : []), [fc]);
   const lo = fc?.price_quantiles["q0.05"];
   const hi = fc?.price_quantiles["q0.95"];
 
@@ -197,7 +202,7 @@ export default function StockPage() {
         </div>
         {quote ? (
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <Flash value={quote.price} className="text-3xl font-semibold">{usd(quote.price)}</Flash>
+            <Flash value={quote.price} className="text-4xl font-semibold tracking-tight">{usd(quote.price)}</Flash>
             <Change value={quote.change} pctValue={quote.change_pct} />
             <span className="text-xs text-muted">vs previous close {usd(quote.prev_close)} - {quote.source}</span>
           </div>
@@ -207,7 +212,7 @@ export default function StockPage() {
         <div className="ml-auto flex flex-wrap gap-2">
           <Tabs label="Forecast horizon" value={horizon} options={over ? HORIZONS.filter((h) => h.value !== "eod") : HORIZONS} onChange={setPicked} />
           <label className="sr-only" htmlFor="model">Model</label>
-          <select id="model" value={model} onChange={(e) => setModel(e.target.value)} className="rounded-lg border border-border bg-surface px-2 text-sm">
+          <select id="model" value={model} onChange={(e) => setModel(e.target.value)} className="field !w-auto text-sm">
             {MODELS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
           </select>
         </div>
@@ -226,23 +231,22 @@ export default function StockPage() {
       )}
       {(!tk || ready) && <>
 
+      {fc && lo && hi && (
+        <p className="text-xl leading-snug sm:text-2xl">
+          The model expects {ticker} between <span className="num text-accent">{usd(lo)}</span> and <span className="num text-accent">{usd(hi)}</span> at {HORIZON_TEXT[horizon]}, nine times in ten.
+        </p>
+      )}
+
       <Card
         title={over ? `${ticker} on ${session || day}: the session is over` : `Where ${ticker} may close today`}
         info="Line: today's 1-minute prices. Dashed lines: 5, 25, 50, 75 and 95% quantiles of the simulated price from now to the close (ensemble, zero drift). Rest-of-day variance = the day's open-to-close forecast times the usual share of variance still to come, adjusted by how volatile the day has been so far."
       >
-        {session ? <PriceChart bars={bars} fan={over ? null : eod?.fan ?? null} session={session} minutes={status?.session_minutes} /> : <Skeleton className="h-[380px]" />}
+        {session ? <PriceChart bars={bars} height={440} fan={over ? null : eod?.fan ?? null} session={session} minutes={status?.session_minutes} /> : <Skeleton className="h-[440px]" />}
       </Card>
 
       {fc ? (
         <>
-          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface px-4 py-2 text-sm">
-            <span className="text-muted">Error on the 5% and 95% bounds:</span>
-            <span className="num">Simulation error +/- {usd(fc.error_badge.simulation_error_usd, 3)}</span>
-            <span className="text-border">|</span>
-            <span className="num">Model uncertainty +/- {usd(fc.error_badge.model_uncertainty_usd)}</span>
-            <span className="text-xs text-muted">({fc.n_draws.toLocaleString()} draws; as of {clock(fc.minute)}, {fc.session})</span>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="stats grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
             <Stat label={`P(up by ${HORIZON_TEXT[horizon]})`} value={pct(fc.p_up)} sub={`+/- ${pct(fc.numerical_se.p_up ?? 0, 2)} simulation, +/- ${pct(fc.model_spread.p_up ?? 0, 1)} between models`}
               info="Share of simulated prices above the current price. Zero drift, so this is near 50%: heavy tails and the median shift move it slightly." />
             <Stat label="Expected range (90%)" value={lo && hi ? `${usd(lo)} - ${usd(hi)}` : "-"} sub={lo && hi ? `${pct(lo / fc.price - 1)} to +${pct(hi / fc.price - 1)}` : undefined}
@@ -252,20 +256,24 @@ export default function StockPage() {
             <Stat label="Forecast volatility" value={pct(fc.stats.sigma, 2)} sub={`to ${HORIZON_TEXT[horizon]}${vix ? `; VIX implies ${pct(vix.implied_daily_move, 2)} a day for the S&P 500` : ""}`}
               info="Standard deviation of the simulated log return to the horizon." />
           </div>
+          <p className="!mt-3 text-sm text-muted">
+            How far off can the 5% and 95% prices be? Simulation error <span className="num text-text">+/- {usd(fc.error_badge.simulation_error_usd, 3)}</span>,
+            model uncertainty <span className="num text-text">+/- {usd(fc.error_badge.model_uncertainty_usd)}</span>. From {fc.n_draws.toLocaleString()} draws at {clock(fc.minute)} on {fc.session}.
+          </p>
         </>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-24" />)}</div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-28" />)}</div>
       )}
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Card title={`Simulated paths to ${HORIZON_TEXT[horizon]}`} info="1,000 illustrative paths drawn with the forecast's variance over time; they collapse into the 5-95% fan. The statistics above come from the API's 8,192+ draws.">
           <div className="mb-2 flex justify-end">
-            <button onClick={() => setRun((r) => r + 1)} className="rounded-md bg-accent/15 px-3 py-1 text-sm text-accent hover:bg-accent/25">
+            <button onClick={() => setRun((r) => r + 1)} className="btn text-sm">
               Run 1,000 paths
             </button>
           </div>
           {fc ? (
-            <PathRain key={`${fc.horizon}-${fc.model}`} S0={fc.price} stepVar={stepVariances(fc.fan)} n={1000} height={300} runKey={run}
+            <PathRain key={`${fc.horizon}-${fc.model}`} S0={fc.price} stepVar={steps} n={1000} height={300} runKey={run}
               label={`Animation of 1,000 simulated ${ticker} paths to ${HORIZON_TEXT[horizon]}`} />
           ) : (
             <Skeleton className="h-[300px]" />
@@ -315,7 +323,7 @@ function TickerPicker({ ticker, universe, onPick }: { ticker: string; universe: 
           // picking from the list fires one change with the whole symbol; typing is confirmed with Enter
           if (!(e.nativeEvent as InputEvent).inputType?.startsWith("insertText") && universe.all.includes(v)) go(v);
         }}
-        className="w-32 rounded-md border border-border bg-surface px-2 py-1 text-lg font-semibold" />
+        className="display field !w-36 !text-2xl" />
       <datalist id="tickers">
         {universe.all.map((t) => <option key={t} value={t}>{universe.ready.includes(t) ? "ready" : "loads on first use"}</option>)}
       </datalist>

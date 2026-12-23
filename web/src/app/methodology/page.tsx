@@ -2,15 +2,15 @@ import Link from "next/link";
 
 function Sec({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
   return (
-    <section id={id} className="scroll-mt-28 space-y-3 text-[15px] leading-relaxed text-text/90">
-      <h2 className="text-xl font-semibold tracking-tight text-text">{title}</h2>
+    <section id={id} className="scroll-mt-28 space-y-3 leading-relaxed text-text/90">
+      <h2 className="display text-2xl text-text">{title}</h2>
       {children}
     </section>
   );
 }
 
 function Formula({ children }: { children: React.ReactNode }) {
-  return <p className="num overflow-x-auto whitespace-nowrap rounded-lg border border-border bg-surface p-3 text-sm text-accent">{children}</p>;
+  return <p className="num overflow-x-auto whitespace-nowrap border-l-2 border-accent py-1 pl-4 text-sm text-accent">{children}</p>;
 }
 
 const TOC = [
@@ -37,9 +37,9 @@ export default function Methodology() {
           {TOC.map(([id, t]) => <li key={id}><a className="text-muted hover:text-text" href={`#${id}`}>{t}</a></li>)}
         </ul>
       </nav>
-      <article className="min-w-0 max-w-2xl space-y-10">
+      <article className="min-w-0 max-w-[68ch] space-y-14">
         <header>
-          <h1 className="text-3xl font-semibold tracking-tight">How it works, and where it can be wrong</h1>
+          <h1 className="display text-4xl">How it works, and where it can be wrong</h1>
           <p className="mt-3 text-muted">
             The method in plain terms, with the key formulas. Measured results are on the{" "}
             <Link className="text-accent hover:underline" href="/accuracy">Accuracy</Link> page.

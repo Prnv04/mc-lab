@@ -10,7 +10,8 @@ import { Card, ErrorNote, Skeleton, Tabs } from "./ui";
 /** The previous session's forecast, rebuilt from data before its open, against the real path. */
 export function YesterdayCard({ ticker }: { ticker: string }) {
   const { status, apiDown } = useMarket();
-  const session = status?.session;
+  // the finished day changes at the close, not only when the date does
+  const session = status && `${status.session}${status.minute >= status.session_minutes}`;
   const [y, setY] = useState<Yesterday | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -36,17 +37,17 @@ export function YesterdayCard({ ticker }: { ticker: string }) {
       xAxis: { type: "value", min: 0, max: 390, interval: 120, axisLabel: { formatter: (v: number) => clock(v), showMaxLabel: false } },
       yAxis: { type: "value", scale: true },
       series: [
-        line("95%", pts.map((p) => [p.m, p.p95]), "rgba(56,189,248,0.6)", 1, true),
-        line("75%", pts.map((p) => [p.m, p.p75]), "rgba(56,189,248,0.95)", 1, true),
-        line("25%", pts.map((p) => [p.m, p.p25]), "rgba(56,189,248,0.95)", 1, true),
-        line("5%", pts.map((p) => [p.m, p.p5]), "rgba(56,189,248,0.6)", 1, true),
+        line("95%", pts.map((p) => [p.m, p.p95]), "rgba(157,178,255,0.6)", 1, true),
+        line("75%", pts.map((p) => [p.m, p.p75]), "rgba(157,178,255,0.95)", 1, true),
+        line("25%", pts.map((p) => [p.m, p.p25]), "rgba(157,178,255,0.95)", 1, true),
+        line("5%", pts.map((p) => [p.m, p.p5]), "rgba(157,178,255,0.6)", 1, true),
         line("what happened", y.realized.map((r) => [r.minute, r.price]), "#e6edf3", 2),
       ],
     };
   }, [y]);
 
   return (
-    <Card title="The day before: forecast vs what happened" info="The forecast as it would have been at the open of the previous session, using only earlier data, with the real prices on top. About one close in ten should land outside the 90% range.">
+    <Card title="The last finished day: forecast vs what happened" info="The forecast as it would have been at the open of the last finished session, using only earlier data, with the real prices on top. About one close in ten should land outside the 90% range.">
       {err ? <ErrorNote text={err} /> : y && opt ? (
         <>
           <EChart option={opt} height={250} label={`${ticker} on ${y.session}: forecast bands from the open and the real price path`} />
@@ -85,7 +86,7 @@ export function OptionsCard({ ticker }: { ticker: string }) {
         <Tabs label="Option type" value={kind} options={[{ value: "call", label: "Calls" }, { value: "put", label: "Puts" }]} onChange={setKind} />
         {o && (
           <label className="flex items-center gap-2 text-muted">Expiry
-            <select value={o.expiry} onChange={(e) => setExpiry(e.target.value)} className="num rounded-md border border-border bg-surface-2 px-2 py-1 text-text">
+            <select value={o.expiry} onChange={(e) => setExpiry(e.target.value)} className="field num !w-auto text-text">
               {o.expiries.map((e) => <option key={e}>{e}</option>)}
             </select>
           </label>

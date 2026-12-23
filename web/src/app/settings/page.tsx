@@ -5,7 +5,7 @@ import { get, post } from "@/lib/api";
 import { DEFAULT_PREFS, loadPrefs, Prefs, savePrefs } from "@/lib/prefs";
 import { useAccount } from "@/components/account";
 import { useMarket } from "@/components/market-context";
-import { Card, ErrorNote, Skeleton } from "@/components/ui";
+import { Card, ErrorNote, PageHead, Skeleton } from "@/components/ui";
 
 type ServerStatus = { mode: string; keys: { alpaca_market_data: boolean } };
 
@@ -25,11 +25,11 @@ export default function SettingsPage() {
   }, [apiDown]);
 
   const set = (x: Partial<Prefs>) => { setP((o) => ({ ...o, ...x })); setSaved(false); };
-  const cls = "w-full rounded-md border border-border bg-surface-2 px-2 py-1.5";
+  const cls = "field";
 
   return (
     <div className="max-w-3xl space-y-5">
-      <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
+      <PageHead title="Settings" />
       {err && <ErrorNote text={err} />}
       <Card title="Advisor defaults">
         <form className="grid gap-4 text-sm sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); savePrefs(p).then(() => { setSaved(true); setErr(null); }).catch((x) => setErr(x.message)); }}>
@@ -52,7 +52,7 @@ export default function SettingsPage() {
             </select>
           </label>
           <div className="flex items-center gap-3 sm:col-span-3">
-            <button className="rounded-md bg-accent px-4 py-2 font-medium text-bg">Save defaults</button>
+            <button className="btn btn-primary">Save defaults</button>
             <span role="status" className="text-sm text-up-soft">{saved ? "Saved" : ""}</span>
           </div>
         </form>
@@ -86,7 +86,7 @@ function PasswordCard() {
       .then(() => { setMsg("Changed. Other devices were signed out."); setErr(null); setCurrent(""); setNext(""); })
       .catch((x) => setErr(x.message));
   };
-  const cls = "w-full rounded-md border border-border bg-surface-2 px-2 py-1.5";
+  const cls = "field";
   return (
     <Card title="Password">
       <form onSubmit={submit} className="grid gap-4 text-sm sm:grid-cols-2">
@@ -95,7 +95,7 @@ function PasswordCard() {
         <label><span className="mb-1 block text-xs text-muted">New password (at least 10 characters)</span>
           <input className={cls} type="password" required minLength={10} autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} /></label>
         <div className="flex items-center gap-3 sm:col-span-2">
-          <button className="rounded-md bg-surface-2 px-4 py-2 hover:bg-border">Change password</button>
+          <button className="btn px-4 py-2">Change password</button>
           <span role="status" className="text-up-soft">{msg}</span>
         </div>
       </form>

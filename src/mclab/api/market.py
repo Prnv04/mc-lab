@@ -119,6 +119,14 @@ class Market:
     def minute(self) -> float:
         return self.replay.minute() if self.replay is not None else live_minute()
 
+    def finished(self) -> bool:
+        """The session on screen has ended."""
+        return self.minute() >= self.session_minutes()
+
+    def known_before(self) -> pd.Timestamp:
+        """History strictly before this date may be shown: a session counts as history once it has ended."""
+        return self.session() + pd.Timedelta(days=int(self.finished()))
+
     # ---------------------------------------------------------------- live data in
     def ready(self, ticker: str) -> bool:
         """Today's bars so far have been loaded. Streamed bars alone are not enough: they start when the stream

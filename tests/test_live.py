@@ -165,6 +165,11 @@ def test_half_day_has_less_variance_and_ends_at_1300():
     assert half.members["har_rv_iv"]["var_oc"] < 0.6 * full.members["har_rv_iv"]["var_oc"]
     assert half.members["har_rv_iv"]["var_cc"] > 0
     assert any("half day" in n for n in half.notes)
+    # only the half day itself is quieter, not the days that follow it
+    days = nyse.following(pd.Timestamp("2026-12-23"), 2)
+    assert days == [pd.Timestamp("2026-12-24"), pd.Timestamp("2026-12-28")]
+    a, b = half.next_days(days)["har_rv_iv"]
+    assert a == pytest.approx(half.members["har_rv_iv"]["var_cc"]) and b == half.normal["har_rv_iv"]["var_cc"] > a
     day = sv.build_day(half, 700.0, 5)
     assert day.n == 42 and day.var.sum() == pytest.approx(half.members["har_rv_iv"]["var_oc"])
 
@@ -195,6 +200,9 @@ def test_rewound_replay_ends_the_session():
     c.seek(0)
     rec = adv.recommend(sess.id)
     assert rec["label"] == "CLOSED" and "rewound" in rec["reason"]
+    assert adv.summary(sess.id)["history"][-1]["label"] == "CLOSED"  # a reloaded page sees that it ended
+    c.seek(150)
+    assert adv.recommend(sess.id)["label"] == "CLOSED"  # and it stays ended when the clock passes that point again
 
 
 @needs_data

@@ -8,7 +8,7 @@ import { useMarket } from "@/components/market-context";
 import { EChart } from "@/components/echart";
 import { OutlookChart, ReplayDay } from "@/components/advisor-extras";
 import { loadPrefs } from "@/lib/prefs";
-import { Card, ErrorNote, Flash, Info, Skeleton } from "@/components/ui";
+import { Card, ErrorNote, Flash, Info, PageHead, Skeleton } from "@/components/ui";
 
 type Form = {
   ticker: string;
@@ -26,7 +26,7 @@ const DEFAULT: Form = { ticker: "SPY", shares: 100, budget_usd: 10000, interval_
  * variate leaves almost no simulation noise) say so instead of printing two identical numbers. */
 function ciText(lo: number | undefined, hi: number | undefined, short = false): string {
   if (lo == null || hi == null) return short ? "" : "90% CI n/a";
-  if (hi - lo < 0.01) return short ? "(+/- <0.01)" : "90% CI: simulation error < $0.01";
+  if (hi - lo < 0.01) return short ? "(+/- <0.01)" : "90% CI +/- <$0.01";
   return `${short ? "" : "90% CI "}[${signed(lo, 2)}, ${signed(hi, 2)}]`;
 }
 
@@ -121,16 +121,20 @@ export default function AdvisorPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Advisor</h1>
-        <p className="mt-1 max-w-3xl text-sm text-muted">
-          Suggestions only: nothing is ever sent to a broker. Each interval the advisor compares every allowed trade
-          on the same simulated paths. It suggests one only if trading now beats waiting, and if the plan for the rest
-          of the day beats holding to the close by more than $1, counting both costs and risk. The plan often sells in several small steps. Suggested buys never exceed your max buy budget, costs included. The session assumes you
-          follow the advice; if you did something else, enter the shares you really hold on its card.
-          {status?.mode === "replay" && " Replay Mode: the day is replayed from stored 1-minute bars; use the controls at the top to change speed."}
+      <PageHead title="Advisor">
+        Enter what you hold and how much you may spend. During the day the advisor suggests when to buy, sell or hold, to
+        cut your end-of-day risk for as little trading cost as possible. You trade yourself; nothing is sent to a broker.
+      </PageHead>
+      <details className="group max-w-[72ch] text-sm text-muted">
+        <summary className="w-fit text-accent underline-offset-4 hover:underline">How a suggestion is chosen</summary>
+        <p className="mt-2 leading-relaxed">
+          Each interval the advisor compares every allowed trade on the same simulated paths. It suggests one only if
+          trading now beats waiting, and if the plan for the rest of the day beats holding to the close by more than $1,
+          counting both costs and risk. The plan often sells in several small steps. Suggested buys never exceed your max
+          buy budget, costs included. The session assumes you follow the advice; if you did something else, enter the
+          shares you really hold on its card.
         </p>
-      </div>
+      </details>
 
       <ReplayDay onChanged={() => { setSessions([]); setRecs({}); }} />
 
@@ -155,52 +159,47 @@ export default function AdvisorPage() {
         )}
         <form onSubmit={start} className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
           <Field label="Ticker">
-            <select value={form.ticker} onChange={(e) => set("ticker", e.target.value)} className="input">
+            <select value={form.ticker} onChange={(e) => set("ticker", e.target.value)} className="field">
               {universe.map((t) => <option key={t}>{t}</option>)}
             </select>
           </Field>
           <Field label="Shares held now">
-            <input type="number" min={0} step={1} value={form.shares} onChange={(e) => set("shares", Math.max(0, Math.floor(+e.target.value)))} className="input num" required />
+            <input type="number" min={0} step={1} value={form.shares} onChange={(e) => set("shares", Math.max(0, Math.floor(+e.target.value)))} className="field num" required />
           </Field>
           <Field label="Max buy budget (USD)" info="Hard cap on the total cost of suggested buys during the session, including estimated spread and impact. 0 means hold or sell only. Sales do not refill it.">
-            <input type="number" min={0} step={100} value={form.budget_usd} onChange={(e) => set("budget_usd", e.target.value === "" ? "" : Math.max(0, +e.target.value))} className="input num" required />
+            <input type="number" min={0} step={100} value={form.budget_usd} onChange={(e) => set("budget_usd", e.target.value === "" ? "" : Math.max(0, +e.target.value))} className="field num" required />
           </Field>
           <Field label="Decision interval">
-            <select value={form.interval_min} onChange={(e) => set("interval_min", +e.target.value)} className="input">
+            <select value={form.interval_min} onChange={(e) => set("interval_min", +e.target.value)} className="field">
               {[1, 2, 3, 4, 5].map((m) => <option key={m} value={m}>{m} min</option>)}
             </select>
           </Field>
           <Field label="End of day" info="Hold: keep the shares overnight. Flat: be at the target (0 or the starting shares) by the close. In the last interval the app suggests whatever trade is still needed to get there, within your buy budget.">
-            <select value={form.eod_mode} onChange={(e) => set("eod_mode", e.target.value as Form["eod_mode"])} className="input">
+            <select value={form.eod_mode} onChange={(e) => set("eod_mode", e.target.value as Form["eod_mode"])} className="field">
               <option value="hold">Hold overnight</option>
               <option value="flat">Flat by the close</option>
             </select>
           </Field>
           {form.eod_mode === "flat" && (
             <Field label="Flat target">
-              <select value={form.flat_target} onChange={(e) => set("flat_target", e.target.value as Form["flat_target"])} className="input">
+              <select value={form.flat_target} onChange={(e) => set("flat_target", e.target.value as Form["flat_target"])} className="field">
                 <option value="zero">0 shares</option>
                 <option value="initial">Starting shares</option>
               </select>
             </Field>
           )}
           <Field label="Risk aversion" info="How much end-of-day P&L variance you give up for lower costs. Medium halves the variance of holding in the reference test.">
-            <select value={form.risk} onChange={(e) => set("risk", e.target.value as Form["risk"])} className="input">
+            <select value={form.risk} onChange={(e) => set("risk", e.target.value as Form["risk"])} className="field">
               <option value="low">Low</option>
               <option value="medium">Medium</option>
               <option value="high">High</option>
             </select>
           </Field>
-          <Field label="Allow short selling">
-            <label className="flex items-center gap-2 py-1.5 text-muted">
-              <input type="checkbox" disabled checked={false} readOnly /> Off (not supported yet)
-            </label>
-          </Field>
           <div className="flex items-end sm:col-span-2 lg:col-span-4">
-            <button type="submit" disabled={busy} className="rounded-md bg-accent px-4 py-2 font-medium text-bg disabled:opacity-50">
-              {busy ? "Solving the day's policy..." : "Start advising"}
+            <button type="submit" disabled={busy} className="btn btn-primary">
+              {busy ? "Planning the day..." : "Start advising"}
             </button>
-            <span className="ml-3 text-xs text-muted">Solving takes a few seconds: an exact dynamic program for the whole day.</span>
+            <span className="ml-3 text-xs text-muted">Planning the whole day takes a few seconds.</span>
           </div>
         </form>
         {err && <div className="mt-3"><ErrorNote text={err} /></div>}
@@ -214,8 +213,7 @@ export default function AdvisorPage() {
         ))}
       </AnimatePresence>
 
-      <style>{`.input{width:100%;border-radius:.375rem;border:1px solid var(--color-border);background:var(--color-surface-2);padding:.4rem .5rem}`}</style>
-    </div>
+          </div>
   );
 }
 
@@ -234,7 +232,7 @@ function RealHolding({ held, onSave }: { held: number; onSave: (shares: number) 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   if (text === null) {
-    return <button onClick={() => { setText(String(held)); setErr(null); }} className="rounded-md bg-surface-2 px-2 py-1 text-xs text-muted hover:bg-border hover:text-text">I hold a different number</button>;
+    return <button onClick={() => { setText(String(held)); setErr(null); }} className="btn text-xs">I hold a different number</button>;
   }
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -253,10 +251,10 @@ function RealHolding({ held, onSave }: { held: number; onSave: (shares: number) 
     <form onSubmit={save} className="space-y-2 rounded-md border border-border p-3 text-xs">
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-2 text-muted">Shares I hold now
-          <input autoFocus inputMode="numeric" value={text} onChange={(e) => setText(e.target.value)} className="num w-24 rounded-md border border-border bg-surface-2 px-2 py-1 text-text" />
+          <input autoFocus inputMode="numeric" value={text} onChange={(e) => setText(e.target.value)} className="field num !w-28 text-text" />
         </label>
-        <button type="submit" disabled={busy} className="rounded-md bg-accent px-2 py-1 font-medium text-bg disabled:opacity-50">{busy ? "Saving..." : "Save"}</button>
-        <button type="button" onClick={() => setText(null)} className="rounded-md bg-surface-2 px-2 py-1 text-muted hover:bg-border hover:text-text">Cancel</button>
+        <button type="submit" disabled={busy} className="btn btn-primary !px-3 !py-1.5">{busy ? "Saving..." : "Save"}</button>
+        <button type="button" onClick={() => setText(null)} className="btn">Cancel</button>
       </div>
       <p className="text-muted">The next suggestion starts from this number. The buy budget does not change: it counts the buys suggested so far, followed or not.</p>
       {err && <ErrorNote text={err} />}
@@ -314,7 +312,7 @@ function HoldingCard({ summary, recs, setGlow, onStop, onCorrect }: { summary: A
           type: "line", data: bars.map((b) => b.close), symbol: "none", lineStyle: { color: "#e6edf3", width: 1.5 }, name: ticker,
           markPoint: { symbol: "triangle", symbolSize: 10, label: { fontSize: 11, color: "#e6edf3" }, data: marks },
         },
-        { type: "scatter", data: holds, symbolSize: 5, itemStyle: { color: "#8b98a5" }, name: "HOLD" },
+        { type: "scatter", data: holds, symbolSize: 5, itemStyle: { color: "#93a1af" }, name: "HOLD" },
       ],
     };
   }, [bars, recs, ticker]);
@@ -323,11 +321,11 @@ function HoldingCard({ summary, recs, setGlow, onStop, onCorrect }: { summary: A
   const pillCls = pill === "BUY" ? "bg-up/20 text-up-soft border-up/50" : pill === "SELL" ? "bg-down/20 text-down-soft border-down/50" : pill === "PAUSED" ? "bg-gold/10 text-gold border-gold/40" : "bg-surface-2 text-text border-border";
 
   return (
-    <section className="card p-5" aria-label={`Advice for ${ticker}`}>
-      <div className="grid gap-5 lg:grid-cols-[1.1fr_2fr]">
-        <div className="min-w-0 space-y-4">
+    <section className="card p-4 sm:p-6" aria-label={`Advice for ${ticker}`}>
+      <div className="grid gap-5 lg:grid-cols-[1fr_2fr] lg:gap-8">
+        <div className="min-w-0 space-y-5">
           <div className="flex items-baseline justify-between">
-            <h2 className="text-lg font-semibold">{ticker} <button onClick={onStop} className="ml-2 rounded-md bg-surface-2 px-2 py-0.5 align-middle text-xs font-normal text-muted hover:bg-border hover:text-text">{rec?.label === "CLOSED" ? "Remove" : "Stop"}</button></h2>
+            <h2 className="display text-2xl">{ticker} <button onClick={onStop} className="btn ml-2 !px-2 !py-0.5 align-middle text-xs font-normal tracking-normal text-muted hover:text-text">{rec?.label === "CLOSED" ? "Remove" : "Stop"}</button></h2>
             <span className="num text-sm text-muted">
               {quote ? <Flash value={quote.price}>{usd(quote.price)}</Flash> : "-"} {quote && <span className={quote.change >= 0 ? "text-up-soft" : "text-down-soft"}>{quote.change >= 0 ? "▲ +" : "▼ "}{(100 * quote.change_pct).toFixed(2)}%</span>}
             </span>
@@ -335,21 +333,24 @@ function HoldingCard({ summary, recs, setGlow, onStop, onCorrect }: { summary: A
           {rec ? (
             <>
               <motion.div key={`${rec.minute}-${rec.label}`} initial={{ scale: 0.96, opacity: 0.4 }} animate={{ scale: 1, opacity: 1 }}
-                className={`num rounded-2xl border px-5 py-4 text-center text-4xl font-bold tracking-wide ${pillCls}`} aria-live="polite">
-                {pill === "BUY" ? `BUY ${rec.shares}` : pill === "SELL" ? `SELL ${rec.shares}` : pill}
+                className={`rounded-xl border px-5 py-4 ${pillCls}`} aria-live="polite">
+                <div className="display text-5xl tabular-nums">{pill === "BUY" || pill === "SELL" ? `${pill} ${rec.shares.toLocaleString()}` : pill}</div>
+                {(pill === "BUY" || pill === "SELL") && (
+                  <div className="mt-1.5 text-sm text-text/80">about {usd(rec.shares * rec.price, 0)}{rec.corrected ? "" : `, leaving you with ${(rec.q + rec.action).toLocaleString()} shares`}</div>
+                )}
               </motion.div>
               {rec.day_gain != null && (
                 <div className="text-sm">
                   <div className="flex items-center gap-2 text-xs text-muted">{summary.settings.eod_mode === "flat" ? "Plan vs waiting for the final trade, risk-adjusted" : "Plan vs holding to the close, risk-adjusted"}<Info text="Trading now and then following the plan, against never trading again today. The value of lower end-of-day risk, in dollars at your risk setting, minus trading costs. It is not expected profit: with no view on direction, selling costs a little on average and narrows the range of outcomes." /></div>
-                  <div className="num text-lg">
+                  <div className="num text-2xl font-semibold">
                     {signed(rec.day_gain, 2, " USD")}{" "}
-                    <span className="text-sm text-muted">{ciText(rec.day_gain_lo, rec.day_gain_hi)}</span>
+                    <span className="text-xs font-normal text-muted">{ciText(rec.day_gain_lo, rec.day_gain_hi)}</span>
                   </div>
                   {!!rec.shares && rec.gain != null && <div className="num text-xs text-muted">This trade alone, vs waiting {dt} min: {signed(rec.gain, 2, " USD")}</div>}
                   <div className="text-xs text-muted">Not expected profit. The interval covers simulation error only, not model error (volatility, costs).</div>
                 </div>
               )}
-              <p className="text-sm"><span className="text-muted">Why: </span>{rec.reason}</p>
+              <p className="leading-relaxed"><span className="text-muted">Why: </span>{rec.reason.replace(/\.?$/, ".")}</p>
             </>
           ) : (
             <Skeleton className="h-20" />
@@ -361,11 +362,11 @@ function HoldingCard({ summary, recs, setGlow, onStop, onCorrect }: { summary: A
               <span className="num">{usd(used, 0)} / {usd(summary.budget_max, 0)}</span>
             </div>
             <div className="h-2 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(100 * usedPct)} aria-label="Budget used">
-              <div className="h-full rounded-full bg-gold transition-all" style={{ width: `${Math.min(100, 100 * usedPct)}%` }} />
+              <div className="h-full rounded-full bg-accent transition-all" style={{ width: `${Math.min(100, 100 * usedPct)}%` }} />
             </div>
           </div>
 
-          <dl className="num grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+          <dl className="num grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs [&>dt]:font-sans">
             <dt className="text-muted">{rec?.corrected ? "Shares (as you entered)" : "Shares (after advice)"}</dt><dd className="text-right">{qNow}</dd>
             <dt className="text-muted">Next update</dt>
             <dd className="text-right">{rec?.label === "CLOSED" ? "session over" : rec?.label === "PAUSED" ? "when prices are current" : secs == null ? "paused" : `in ${secs}s (${nextMin.toFixed(1)} min of session)`}</dd>
@@ -379,8 +380,8 @@ function HoldingCard({ summary, recs, setGlow, onStop, onCorrect }: { summary: A
           <p className="text-[11px] text-muted">{rec?.inputs ? `Data: ${rec.inputs.data}. Drift: ${rec.inputs.drift}.` : ""} {rec?.disclaimer}</p>
         </div>
         <div className="min-w-0">
-          <h3 className="mb-2 text-sm text-muted">Suggestions against the price</h3>
-          {timeline ? <EChart option={timeline} height={300} label={`Price of ${ticker} today with the advisor's buy and sell suggestions marked`} /> : <Skeleton className="h-[300px]" />}
+          <h3 className="mb-2 font-semibold">Suggestions against the price</h3>
+          {timeline ? <EChart option={timeline} height={340} label={`Price of ${ticker} today with the advisor's buy and sell suggestions marked`} /> : <Skeleton className="h-[340px]" />}
           <div className="mt-3 max-h-48 overflow-auto">
             <table className="num w-full text-xs [&_td]:pr-3 [&_th]:pr-3">
               <thead className="sticky top-0 bg-surface text-muted">

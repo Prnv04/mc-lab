@@ -53,14 +53,24 @@ def k_rv(symbol: str, session: pd.Timestamp) -> float:
     return float(h["rv"].mean() / (h["r_oc"] ** 2).mean())
 
 
-def member_variances(di: daymodel.DayInputs, tau: int, rv5: float, kr: float, n_days: int) -> dict[str, float]:
-    """Variance of ``log(S_T / S_now)`` per member: rest of today (with intraday shrinkage) plus ``n_days`` days."""
+def rest_of_today(di: daymodel.DayInputs, tau: int, rv5: float, kr: float) -> dict[str, float]:
+    """Variance of ``log(close / S_now)`` per member, with intraday shrinkage."""
     out = {}
     for m, v in di.members.items():
-        rod = float(intraday.rest_of_day_variance(np.array([v["var_oc"]]), di.minute_weights[None, :], tau,
-                                                  np.array([rv5]), np.array([kr]), daymodel.KAPPA)[0])
-        out[m] = rod + n_days * v["var_cc"]
+        out[m] = float(intraday.rest_of_day_variance(np.array([v["var_oc"]]), di.minute_weights[None, :], tau,
+                                                     np.array([rv5]), np.array([kr]), daymodel.KAPPA)[0])
     return out
+
+
+def next_day_inputs(market: Market, ticker: str, di: daymodel.DayInputs) -> tuple[daymodel.DayInputs, str | None]:
+    """Inputs for the days after the session on screen. Once it has ended, the forecast learns from it too."""
+    session = di.session
+    if not market.finished():
+        return di, None
+    if session in daymodel.sessions(ticker):
+        return daymodel.day_inputs(ticker, nyse.following(session, 1)[0]), "the forecast includes the session that just ended"
+    why = "half days are left out of the history" if len(di.minute_weights) < daymodel.SESSION_MINUTES else "it is not stored yet"
+    return di, f"the forecast does not include the session that just ended: {why}"
 
 
 def _innovation(di: daymodel.DayInputs, m: str, n_days: int) -> Innovation:
@@ -81,12 +91,15 @@ def forecast(market: Market, ticker: str, horizon: str = "eod", model: str = "en
     S, price_src = market.last_price(ticker)
     kr = k_rv(ticker, session)
     nd = HORIZON_DAYS[horizon]
-    var = member_variances(di, tau, five_minute_rv(bars), kr, nd)
+    rod = rest_of_today(di, tau, five_minute_rv(bars), kr)
+    later, learned = next_day_inputs(market, ticker, di) if nd else (di, None)
+    daily = later.next_days(nyse.following(session, nd)) if nd else {m: np.zeros(0) for m in rod}
+    var = {m: rod[m] + float(daily[m].sum()) for m in rod}
     names = list(var) if model == "ensemble" else [model]
     if any(m not in var for m in names):
         raise ValueError(f"model must be 'ensemble' or one of {list(var)}")
     weights = {m: 1.0 / len(names) for m in names}
-    notes = list(di.notes)
+    notes = [*di.notes, *([learned] if learned else [])]
     if model == "ensemble":
         notes.append("ensemble: equal weights over HAR-RV-IV, GJR-GARCH-t and GBM (63-day volatility)")
     if nd > 1:
@@ -97,7 +110,7 @@ def forecast(market: Market, ticker: str, horizon: str = "eod", model: str = "en
     if all(v <= 0 for v in var.values()):
         var = {m: 1e-16 for m in var}
     fc = build_forecast(ticker, f"{session.date()} minute {tau}", horizon,
-                        {m: (max(var[m], 1e-16), _innovation(di, m, nd)) for m in names}, weights, n=n, seed=seed)
+                        {m: (max(var[m], 1e-16), _innovation(later, m, nd)) for m in names}, weights, n=n, seed=seed)
     fc.notes.extend(notes)
 
     # fan: quantiles of the price over time, from one set of standardized draws per member
@@ -110,17 +123,16 @@ def forecast(market: Market, ticker: str, horizon: str = "eod", model: str = "en
         share = np.array([w[tau:g].sum() / w_rem for g in grid])
         labels = [f"minute {int(g)}" for g in grid]
     else:
-        rod = member_variances(di, tau, five_minute_rv(bars), kr, 0)
         share = None
         labels = ["now"] + [f"day {d}" for d in range(1, nd + 1)]
     per = n // len(names)
     fan = []
-    eps = {m: _innovation(di, m, nd).sample(per, seed + 31 * j) for j, m in enumerate(names)}
+    eps = {m: _innovation(later, m, nd).sample(per, seed + 31 * j) for j, m in enumerate(names)}
     for i in range(len(labels)):
         if share is not None:
             draws = np.concatenate([np.sqrt(var[m] * share[i]) * eps[m] for m in names])
         else:
-            v_i = {m: (rod[m] + i * di.members[m]["var_cc"]) if i > 0 else 0.0 for m in names}
+            v_i = {m: rod[m] + float(daily[m][:i].sum()) if i > 0 else 0.0 for m in names}
             draws = np.concatenate([np.sqrt(v_i[m]) * eps[m] for m in names])
         fan.append({"t": labels[i], **{f"p{int(lv * 100)}": float(S * np.exp(np.quantile(draws, lv)))
                                       for lv in FAN_LEVELS}})
@@ -133,7 +145,9 @@ def forecast(market: Market, ticker: str, horizon: str = "eod", model: str = "en
         "ticker": ticker, "mode": market.mode, "session": str(session.date()), "minute": tau,
         "price": S, "price_source": price_src, "horizon": horizon, "model": model,
         "stats": st, "price_quantiles": price_q,
-        "p_up": st["p_up"], "var95_usd_per_share": S * st["var95"], "es95_usd_per_share": S * st["es95"],
+        "p_up": st["p_up"],
+        # losses in dollars: the statistics are log returns, so the VaR is the distance to the 5% price
+        "var95_usd_per_share": -S * math.expm1(-st["var95"]), "es95_usd_per_share": -S * math.expm1(-st["es95"]),
         "numerical_se": se, "model_spread": sp,
         # badge: errors of the 5% and 95% price bounds (the median is the current price under zero drift)
         "error_badge": {"simulation_error_usd": S * max(se.get("q0.05", 0.0), se.get("q0.95", 0.0)),
@@ -186,6 +200,7 @@ class AdvisorSession:
     b: float
     spent: float = 0.0
     last_t: int = -1
+    ended: dict[str, Any] | None = None  # the closing message, once the session is over
     history: list[dict] = field(default_factory=list)
     closed: bool = False
     user_id: int = 0
@@ -344,6 +359,8 @@ class Advisor:
         """Advice for the current decision interval (computed once per interval unless ``force``)."""
         sess = self.sessions[sid]
         with sess.lock:
+            if sess.ended:  # over is over, even if a rewound replay clock passes this point again
+                return sess.ended
             if self.market.session() != sess.session:
                 return self._expired(sess)
             t = self.decision_index(sess)
@@ -396,7 +413,7 @@ class Advisor:
                     "half_spread_bp": spec.costs.half_spread * 1e4, "impact_eta": spec.costs.eta,
                     "risk": sess.settings.risk, "lam": spec.lam, "cap": spec.cap, "lot": spec.lot, "interval_min": sess.dt,
                     "eod_mode": spec.mode, "var_oc_har": float(day.var.sum()), "drift": "zero (no validated signal)",
-                    "data": "IEX real time (live) or stored SIP 1-minute bars (replay)"},
+                    "data": "IEX real time" if sess.mode == "live" else "stored SIP 1-minute bars"},
                 "compute_seconds": round(time.perf_counter() - t0, 3),
                 "disclaimer": DISCLAIMER,
             }
@@ -456,26 +473,30 @@ class Advisor:
         """The market moved to another day: this session's policy and prices no longer match, so it stops advising."""
         sess.closed = True
         S = sess.history[-1]["price"] if sess.history else sess.S_open
-        return {"session_id": sess.id, "label": "CLOSED", "action": 0, "shares": 0, "price": S,
+        sess.ended = {
+                "session_id": sess.id, "label": "CLOSED", "action": 0, "shares": 0, "price": S,
                 "price_source": f"last advice on {sess.session.date()}", "q": sess.q, "budget_left": sess.b,
                 "budget_max": sess.spec.B_max, "minute": nyse.session_minutes(sess.session),
                 "reason": reason or f"this session was for {sess.session.date()}; start a new one for the current day"}
+        return sess.ended
 
     def _close(self, sess: AdvisorSession) -> dict[str, Any]:
         S, src = self.market.last_price(sess.settings.ticker)
         if not sess.closed:
             self.db.set_outcome(sess.id, S)
             sess.closed = True
-        return {"session_id": sess.id, "label": "CLOSED", "action": 0, "shares": 0, "price": S,
+        sess.ended = {
+                "session_id": sess.id, "label": "CLOSED", "action": 0, "shares": 0, "price": S,
                 "price_source": src, "q": sess.q, "budget_left": sess.b, "budget_max": sess.spec.B_max,
                 "reason": "the session is over", "minute": int(self.market.minute())}
+        return sess.ended
 
     def summary(self, sid: str) -> dict[str, Any]:
         sess = self.sessions[sid]
         return {"session_id": sid, "settings": sess.settings.__dict__, "mode": sess.mode,
                 "session": str(sess.session.date()), "closed": sess.closed, "q": sess.q, "budget_left": sess.b,
                 "budget_max": sess.spec.B_max, "half_spread_bp": sess.spec.costs.half_spread * 1e4,
-                "cap": sess.spec.cap, "lot": sess.spec.lot, "history": sess.history[-400:]}
+                "cap": sess.spec.cap, "lot": sess.spec.lot, "history": sess.history[-400:] + ([sess.ended] if sess.ended else [])}
 
 
 # --------------------------------------------------------------------------- VR lab race

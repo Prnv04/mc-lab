@@ -32,11 +32,11 @@ export function OutlookChart({ sessionId, stamp, closed }: { sessionId: string; 
     return {
       grid: { left: 44, right: 16, top: 30, bottom: 28 },
       tooltip: { trigger: "axis", valueFormatter: (v) => `${Number(v).toFixed(1)}%` },
-      xAxis: { type: "value", min: o.edges[0], max: o.edges[o.edges.length - 1], splitNumber: 4, axisLabel: { formatter: (v: number) => signed(v, 0) } },
+      xAxis: { type: "value", min: o.edges[0], max: o.edges[o.edges.length - 1], splitNumber: 4, axisLabel: { showMinLabel: false, showMaxLabel: false, formatter: (v: number) => signed(v, 0) } },
       yAxis: { type: "value", axisLabel: { formatter: (v: number) => `${v}%` } },
       series: [
-        side("Hold", o.hold.counts, "#8b98a5", "rgba(139,152,165,0.15)"),
-        side("Follow the advice", o.follow.counts, "#38bdf8", "rgba(56,189,248,0.18)"),
+        side("Hold", o.hold.counts, "#93a1af", "rgba(147,161,175,0.15)"),
+        side("Follow the advice", o.follow.counts, "#9db2ff", "rgba(157,178,255,0.18)"),
       ],
     };
   }, [o]);
@@ -44,7 +44,7 @@ export function OutlookChart({ sessionId, stamp, closed }: { sessionId: string; 
   if (closed) return null;
   return (
     <div className="mt-5">
-      <h3 className="mb-2 flex items-center gap-2 text-sm text-muted">
+      <h3 className="mb-2 flex items-center gap-2 font-semibold">
         Possible P&L from now to the close (USD)
         <Info text="Both choices run on the same simulated prices. 'Follow the advice' applies the app's own rule, the $1 minimum included, for the rest of the day. Model output with zero drift, not a promise." />
       </h3>
@@ -98,7 +98,7 @@ export function ReplayDay({ onChanged }: { onChanged: () => void }) {
     <div className="space-y-2 text-sm">
       <label className="flex flex-wrap items-center gap-2 text-muted">
         Day to replay
-        <select disabled={busy} value={status.session} onChange={(e) => pick(e.target.value)} className="num rounded-md border border-border bg-surface-2 px-2 py-1 text-text">
+        <select disabled={busy} value={status.session} onChange={(e) => pick(e.target.value)} className="field num !w-auto text-text">
           {!days.includes(status.session) && <option>{status.session}</option>}
           {days.map((d) => <option key={d}>{d}</option>)}
         </select>

@@ -79,6 +79,13 @@ class DayInputs:
     innovations: dict[str, Innovation]
     prev_close: float
     notes: list[str] = field(default_factory=list)
+    normal: dict[str, dict[str, float]] = field(default_factory=dict)  # members before any half-day adjustment
+
+    def next_days(self, days: list[pd.Timestamp]) -> dict[str, np.ndarray]:
+        """Close-to-close variance per member for each of ``days`` (flat term structure; half days count less)."""
+        share = float(load_config()["advisor"]["half_day_variance_share"])
+        half = np.array([nyse.session_minutes(d) < SESSION_MINUTES for d in days])
+        return {m: v["var_cc"] - half * (1.0 - share) * v["var_oc"] for m, v in self.normal.items()}
 
 
 @lru_cache(maxsize=64)
@@ -106,6 +113,7 @@ def day_inputs(symbol: str, session: pd.Timestamp) -> DayInputs:
         f = rolling_forecasts(model, p, days)
         members[model.name] = {"var_oc": float(f["var_oc"].iloc[0]), "var_cc": float(f["var_cc"].iloc[0])}
         innov[model.name] = f["innovation"].iloc[0]
+    normal = {m: dict(v) for m, v in members.items()}
     n_min = nyse.session_minutes(session)
     if n_min < SESSION_MINUTES:
         cfg = load_config()["advisor"]
@@ -118,4 +126,4 @@ def day_inputs(symbol: str, session: pd.Timestamp) -> DayInputs:
     hist = p[p.index < session]
     if hist.index[-1] < sess[-1]:
         notes.append("daily panel ends before the last intraday session")
-    return DayInputs(symbol, session, w, vol, hs, members, innov, float(hist["close"].iloc[-1]), notes)
+    return DayInputs(symbol, session, w, vol, hs, members, innov, float(hist["close"].iloc[-1]), notes, normal)

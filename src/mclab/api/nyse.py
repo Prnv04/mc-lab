@@ -52,6 +52,13 @@ def next_open(now: pd.Timestamp | None = None) -> pd.Timestamp:
     return s[s > now].iloc[0]
 
 
+def following(date: pd.Timestamp, n: int) -> list[pd.Timestamp]:
+    """The next ``n`` sessions after ``date`` (naive midnights)."""
+    d = pd.Timestamp(date).normalize()
+    idx = _year(d.year).index.union(_year(d.year + 1).index)
+    return [pd.Timestamp(x) for x in idx[idx > d][:n]]
+
+
 def is_open(now: pd.Timestamp | None = None) -> bool:
     now = now or ny_now()
     c = current(now)

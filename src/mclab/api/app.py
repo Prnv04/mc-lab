@@ -501,7 +501,7 @@ def create_app(state: AppState | None = None, workers: bool = True) -> FastAPI:
 
     @app.get("/forecast/{ticker}/yesterday")
     async def get_yesterday(ticker: str) -> dict[str, Any]:
-        return await view(insights.yesterday, known(ticker), S().market.session())
+        return await view(insights.yesterday, known(ticker), S().market.known_before())
 
     @app.get("/options/{ticker}")
     async def get_options(ticker: str, expiry: str | None = None,
@@ -512,11 +512,11 @@ def create_app(state: AppState | None = None, workers: bool = True) -> FastAPI:
     async def get_market(index: Literal["sp100", "sp500"] = "sp100") -> dict[str, Any]:
         s = S()
         s.market_viewed[index] = time.monotonic()
-        return await view(insights.market_overview, s.market.session(), index, s.market)
+        return await view(insights.market_overview, s.market.known_before(), index, s.market)
 
     @app.get("/vix")
     async def get_vix() -> dict[str, Any]:
-        return await view(insights.vix_view, S().market.session())
+        return await view(insights.vix_view, S().market.known_before())
 
     @app.get("/settings/status")
     def settings_status() -> dict[str, Any]:

@@ -5,7 +5,7 @@ import type { EChartsOption } from "echarts";
 import { Accuracy, get, pct, signed, usd } from "@/lib/api";
 import { useMarket } from "@/components/market-context";
 import { EChart } from "@/components/echart";
-import { Card, ErrorNote, Skeleton, Stat, Tabs } from "@/components/ui";
+import { Card, ErrorNote, PageHead, Skeleton, Stat, Tabs } from "@/components/ui";
 
 const MODEL: Record<string, string> = {
   ensemble: "Ensemble", fhs: "Filtered hist. sim.", garch_t: "GARCH-t", gjr_t: "GJR-GARCH-t",
@@ -44,8 +44,8 @@ export default function AccuracyPage() {
     xAxis: { type: "value", min: 0.7, max: 0.9, axisLabel: { formatter: (v: number) => pct(v, 0) } },
     yAxis: { type: "category", inverse: true, data: models.map((m) => MODEL[m.model] ?? m.model) },
     series: [{
-      type: "scatter", name: "Inside the 80% range", symbolSize: 11, data: models.map((m) => m.cov80_mean), itemStyle: { color: "#38bdf8" },
-      markLine: { symbol: "none", silent: true, data: [{ xAxis: 0.8 }], lineStyle: { color: "#e6edf3", type: "dashed" }, label: { formatter: "ideal 80%", color: "#8b98a5", position: "start" } },
+      type: "scatter", name: "Inside the 80% range", symbolSize: 11, data: models.map((m) => m.cov80_mean), itemStyle: { color: "#9db2ff" },
+      markLine: { symbol: "none", silent: true, data: [{ xAxis: 0.8 }], lineStyle: { color: "#e6edf3", type: "dashed" }, label: { formatter: "ideal 80%", color: "#93a1af", position: "start" } },
       markArea: { silent: true, itemStyle: { color: "rgba(74,222,128,0.07)" }, data: [[{ xAxis: 0.75 }, { xAxis: 0.85 }]] },
     }],
   }), [models]);
@@ -58,12 +58,9 @@ export default function AccuracyPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Accuracy</h1>
-        <p className="mt-1 max-w-3xl text-sm text-muted">
+      <PageHead title="Accuracy">
           How the forecasts and the advisor did on days they had never seen. These are measured results, misses included.
-        </p>
-      </div>
+      </PageHead>
       {err && <ErrorNote text={err} />}
       {!d && !err && <Skeleton className="h-96" />}
       {models.length > 0 && cfg && (
@@ -100,7 +97,7 @@ export default function AccuracyPage() {
       )}
       {bt && adv && btc && (
         <Card title="Does the advice reduce risk?" info="Each policy trades the same real 1-minute prices. The swing ratio compares the standard deviation of daily P&L with just holding; 1 means no reduction.">
-          <div className="mb-4 grid gap-3 sm:grid-cols-3">
+          <div className="stats mb-6 grid-cols-1 sm:grid-cols-3">
             <Stat label="Daily P&L swing vs holding" value={`${adv.std_ratio_vs_hold?.toFixed(2)}x`} sub={`95% CI ${adv.std_ratio_ci_lo?.toFixed(2)} to ${adv.std_ratio_ci_hi?.toFixed(2)}`} />
             <Stat label="Average loss, worst 5% of days" value={usd(-adv.cvar95, 0)} sub={bt.hold ? `holding: ${usd(-bt.hold.cvar95, 0)}` : undefined} />
             <Stat label="Trading cost per day" value={usd(adv.mean_cost)} />

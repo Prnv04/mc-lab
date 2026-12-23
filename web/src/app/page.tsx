@@ -1,121 +1,116 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { motion } from "framer-motion";
+import { useEffect, useMemo, useState } from "react";
 import { Forecast, get, Quote, usd } from "@/lib/api";
 import { stepVariances } from "@/lib/fan";
 import { useMarket } from "@/components/market-context";
 import { AdviceDiagram, PathsDiagram, VarianceDiagram } from "@/components/how-diagrams";
 import { PathRain } from "@/components/path-rain";
-import { Change, Skeleton } from "@/components/ui";
+import { Change, Flash, Skeleton, Stat } from "@/components/ui";
 
 const HERO = "SPY";
 
 export default function Home() {
-  const { setGlow, status } = useMarket();
+  const { setGlow, status, apiDown, subscribe, onMessage } = useMarket();
   const [q, setQ] = useState<Quote | null>(null);
   const [fc, setFc] = useState<Forecast | null>(null);
-  const late = (status?.minute ?? 0) >= 375;
+  const day = status?.session;
+  const late = !!status && status.minute >= status.session_minutes - 15; // too little of today left to draw
 
   useEffect(() => {
-    get<Quote>(`/quote/${HERO}`).then((x) => {
+    if (apiDown || !day) return;
+    let stale = false;
+    const load = () => get<Quote>(`/quote/${HERO}`).then((x) => {
+      if (stale) return;
       setQ(x);
       setGlow(x.change_pct);
     }).catch(() => undefined);
-    get<Forecast>(`/forecast/${HERO}?horizon=${late ? "1w" : "eod"}&n=4096`).then(setFc).catch(() => undefined);
-  }, [setGlow, late]);
+    load();
+    get<Forecast>(`/forecast/${HERO}?horizon=${late ? "1w" : "eod"}`).then((f) => { if (!stale) setFc(f); }).catch(() => undefined);
+    subscribe([HERO], []);
+    const off = onMessage((m) => {
+      if (m.type !== "tick" || m.ticker !== HERO) return;
+      const price = m.price as number;
+      setQ((o) => o && { ...o, price, change: price - o.prev_close, change_pct: price / o.prev_close - 1 });
+    });
+    return () => { stale = true; off(); };
+  }, [setGlow, late, day, apiDown, subscribe, onMessage]);
+
+  const steps = useMemo(() => (fc ? stepVariances(fc.fan) : []), [fc]);
+  const lo = fc?.price_quantiles["q0.05"];
+  const hi = fc?.price_quantiles["q0.95"];
 
   return (
-    <div className="space-y-16">
-      <section className="grid items-center gap-8 lg:grid-cols-[1fr_1.2fr]">
-        <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
-          <p className="mb-3 text-xs font-medium uppercase tracking-[0.2em] text-accent">Monte Carlo + reinforcement learning</p>
-          <h1 className="mb-5 text-4xl font-semibold leading-tight tracking-tight md:text-5xl">
-            Where a stock may close today, and what to do about it.
+    <div className="space-y-20">
+      <section>
+        <div className="grid items-end gap-x-12 gap-y-6 lg:grid-cols-[1.5fr_1fr]">
+          <h1 className="display text-[2.1rem] sm:text-5xl xl:text-[3.6rem]">
+            {lo && hi
+              ? late ? `${HERO} is likely to be between ${usd(lo, 0)} and ${usd(hi, 0)} a week from now.` : `${HERO} is likely to close between ${usd(lo, 0)} and ${usd(hi, 0)} today.`
+              : "Where a stock may close today, and what to do about it."}
           </h1>
-          <p className="max-w-xl text-lg leading-relaxed text-muted">
-            MonteCarlo Lab simulates thousands of possible price paths, using variance-reduction methods so each
-            forecast needs far fewer of them. A reinforcement-learning advisor uses the same simulator to suggest when
-            to buy, sell or hold, and never spends more than your buy budget. Every number shows its simulation error
-            and its model uncertainty separately, and the app never places an order.
-          </p>
-          {q && (
-            <p className="mt-6 text-sm text-muted">
-              {HERO} <span className="num text-text">{usd(q.price)}</span> <Change value={q.change} pctValue={q.change_pct} />
+          <div className="space-y-5">
+            <p className="leading-relaxed text-muted">
+              That range comes from thousands of simulated prices and should hold nine times in ten. MonteCarlo Lab
+              does this for any S&P 500 stock, and its reinforcement-learning advisor uses the same simulations to
+              suggest when to buy, sell or hold.
             </p>
-          )}
-        </motion.div>
-        <div className="card overflow-hidden p-3">
-          <div className="mb-2 flex items-center justify-between px-1 text-xs text-muted">
-            <span>{HERO}: 300 simulated paths to {late ? "one week ahead" : "the close"}</span>
-            <span>illustration; forecasts use 8,192+ draws</span>
+            <div className="flex flex-wrap gap-3">
+              <Link href={`/stock/${HERO}`} className="btn btn-primary">Open the {HERO} forecast</Link>
+              <Link href="/advisor" className="btn px-4 py-2">Get advice on a holding</Link>
+            </div>
           </div>
+        </div>
+
+        <div className="mt-8">
           {fc ? (
-            <PathRain
-              S0={fc.price}
-              stepVar={stepVariances(fc.fan)}
-              n={300}
-              height={340}
-              label={`Animation of 300 simulated ${HERO} price paths that collapse into a fan of 5 to 95 percent bands`}
-            />
+            <PathRain S0={fc.price} stepVar={steps} n={400} height={400}
+              label={`Animation of 400 simulated ${HERO} price paths that settle into 5 to 95 percent bands, with the number of paths landing at each price on the right`} />
           ) : (
-            <Skeleton className="h-[340px]" />
+            <Skeleton className="h-[400px]" />
           )}
+          <p className="mt-2 text-xs text-muted">
+            400 illustrative paths from the current price to {late ? "one week ahead" : "the close"}; the bars on the right count where they land. The figures below use {fc ? fc.n_draws.toLocaleString() : "thousands of"} draws.
+          </p>
+        </div>
+
+        <div className="stats mt-6 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
+          <Stat label={`${HERO} now`} value={q ? <Flash value={q.price}>{usd(q.price)}</Flash> : "-"} sub={q && <Change value={q.change} pctValue={q.change_pct} />} />
+          <Stat label="90% range" value={lo && hi ? `${usd(lo)} - ${usd(hi)}` : "-"} sub={late ? "in one week" : "at today's close"} />
+          <Stat label="Simulation error" value={fc ? `+/- ${usd(fc.error_badge.simulation_error_usd, 3)}` : "-"} sub="from using a finite number of paths" />
+          <Stat label="Model uncertainty" value={fc ? `+/- ${usd(fc.error_badge.model_uncertainty_usd)}` : "-"} sub="how far the models disagree" />
         </div>
       </section>
 
-      <section className="grid gap-4 md:grid-cols-3">
-        {[
-          { href: `/stock/${HERO}`, title: "Simulate", text: "Fan chart of where the price may be at the close, a week or a month out, with P(up), VaR and ES." },
-          { href: "/lab", title: "Reduce variance", text: "Race Monte Carlo estimators at equal cost and see how much less noise each method leaves." },
-          { href: "/advisor", title: "Get advice", text: "Enter your shares and a buy budget; get BUY, SELL or HOLD, with what it does to your risk and costs." },
-        ].map((c, i) => (
-          <motion.div key={c.href} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 * i + 0.2 }}>
-            <Link href={c.href} className="card block h-full p-5 transition-colors hover:border-accent/50">
-              <h2 className="mb-2 font-semibold">{c.title} <span aria-hidden="true">→</span></h2>
-              <p className="text-sm leading-relaxed text-muted">{c.text}</p>
-            </Link>
-          </motion.div>
-        ))}
-      </section>
-
-      <section aria-labelledby="how" className="space-y-6">
-        <h2 id="how" className="text-2xl font-semibold tracking-tight">How it works</h2>
-        <div className="grid gap-4 md:grid-cols-3">
-          <Step n={1} title="Simulate paths" art={<PathsDiagram />}>
-            Today&apos;s volatility comes from models fitted to past data only (HAR-RV-IV, GJR-GARCH, and plain
-            historical volatility), spread across the session by its usual intraday pattern. Prices are simulated
-            from now to the horizon with zero drift: the app does not claim to know the direction.
+      <section aria-labelledby="how">
+        <h2 id="how" className="display text-3xl">How it works</h2>
+        <div className="mt-8 grid gap-x-12 gap-y-12 md:grid-cols-3">
+          <Step title="Simulate the price" art={<PathsDiagram />} href={`/stock/${HERO}`} link="See a forecast">
+            Models fitted to past data estimate how much the price moves, not which way. Thousands of paths with that
+            much movement show where it may end: today, in a week or in a month.
           </Step>
-          <Step n={2} title="Reduce the variance" art={<VarianceDiagram />}>
-            Plain Monte Carlo error shrinks like 1/sqrt(N). Control variates, quasi-random (Sobol) points, antithetic
-            pairs and common random numbers cut that error by factors of 10 to over 1,000 at the same cost, so
-            forecasts and advice are fast and stable.
+          <Step title="Cut the noise" art={<VarianceDiagram />} href="/lab" link="Race the methods">
+            Plain Monte Carlo needs 100 times more paths for 10 times less error. Variance reduction gets there far more
+            cheaply, for the forecasts and for the learning agent.
           </Step>
-          <Step n={3} title="Advise, within your budget" art={<AdviceDiagram />}>
-            An exact dynamic program solves the trade-off between trading costs and end-of-day risk. Each interval,
-            simulated rollouts try every allowed trade; one is suggested only when it beats waiting and the plan for the
-            day beats holding to the close. Buys can never exceed your max buy budget.
+          <Step title="Advise, within your budget" art={<AdviceDiagram />} href="/advisor" link="Start the advisor">
+            The advisor weighs trading costs against end-of-day risk. It suggests a trade only when it beats waiting and
+            the day&apos;s plan beats holding. Suggested buys never exceed your budget.
           </Step>
         </div>
-        <p className="text-xs text-muted">
-          Forecasts are uncertain and are not financial advice. Errors shown: simulation error (shrinks with more
-          paths) and model uncertainty (disagreement between models; does not shrink). Results behind these methods
-          are in results/SUMMARY.md of the repository.
-        </p>
       </section>
     </div>
   );
 }
 
-function Step({ n, title, art, children }: { n: number; title: string; art: React.ReactNode; children: React.ReactNode }) {
+function Step({ title, art, href, link, children }: { title: string; art: React.ReactNode; href: string; link: string; children: React.ReactNode }) {
   return (
-    <motion.div className="card p-5" initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, amount: 0.2 }} transition={{ duration: 0.4, delay: 0.08 * n }}>
-      <div className="mb-3">{art}</div>
-      <div className="num mb-3 flex h-7 w-7 items-center justify-center rounded-full bg-accent/15 text-sm text-accent">{n}</div>
-      <h3 className="mb-2 font-medium">{title}</h3>
-      <p className="text-sm leading-relaxed text-muted">{children}</p>
-    </motion.div>
+    <div className="flex flex-col">
+      <div className="mb-5 border-b border-line pb-5">{art}</div>
+      <h3 className="mb-2 text-lg font-semibold">{title}</h3>
+      <p className="mb-4 leading-relaxed text-muted">{children}</p>
+      <Link href={href} className="mt-auto font-medium text-accent underline-offset-4 hover:underline">{link}</Link>
+    </div>
   );
 }

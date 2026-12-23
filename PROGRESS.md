@@ -125,6 +125,14 @@
 - Restarting the server during a live day lost the running advisor sessions. Holdings, budget and past advice are now stored, and today's sessions are resumed with the policy solved again (`Advisor.resume`). Replay sessions are not resumed, because a restart rewinds the replay clock. Tested with a simulated clock; not yet seen on a real trading day.
 - All pages fit a 390 px phone screen (Methodology and Settings had not been checked before).
 
+## Third review (2026-12-23)
+- After the close, the 1-day, 1-week and 1-month forecasts ignored the day that had just ended. They now include it once its bars are stored, and say so either way. Example: SPY's next-day HAR volatility after Dec 18 was 0.98% without that day and 0.63% with it.
+- A half day in the horizon shrank every later day too. Each day now has its own variance, and only real half days are smaller (`DayInputs.next_days`).
+- VaR and ES in dollars were computed from the log return as if it were a simple return. VaR is now the distance from the price to the 5% price, and ES is converted the same way.
+- Fixed in the web app: switching stocks quickly could show the previous stock's price; the VR Lab cleared its default methods before the list arrived; with reduced motion on, the simulated paths never got their bands; an advisor session ended by rewinding the replay looked active again after a page reload; the stock chart squeezed the hours after "now", because empty minutes had no space on its time axis.
+- New look on every page: wide headings, the forecast itself as the home headline, shaded forecast bands, a draggable replay timeline, a VIX scale, and heatmap text that grows with its box. One meaning per colour (see README).
+- Known limit, not changed: the advisor's variance for the day is set at the open, while the Stock page adapts as the day goes on. Making the advisor adapt needs a new E7 backtest first.
+
 ## Decisions
 - E7's 1 USD minimum is the product's rule, not the optimum: the full plan cuts more risk. The minimum stays because it avoids trading when the whole day's plan is worth less than 1 USD to the user.
 - Phase 10: the workers run inside the API process and the database is SQLite, instead of PLAN.md's separate worker and Postgres. A small invited group fits in one process, and there is less to run and back up.

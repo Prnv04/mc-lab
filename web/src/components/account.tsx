@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { get, post, SIGNED_OUT } from "@/lib/api";
-import { ErrorNote } from "./ui";
+import { ErrorNote, Mark } from "./ui";
 
 export type User = { name: string; admin: boolean };
 type Ctx = { required: boolean; user: User | null; signOut: () => void };
@@ -58,12 +58,12 @@ function SignIn({ onDone }: { onDone: (u: User) => void }) {
       setBusy(false);
     }
   };
-  const cls = "num w-full rounded-md border border-border bg-surface-2 px-3 py-2";
+  const cls = "field num";
 
   return (
     <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center px-4 py-10">
-      <h1 className="flex items-center gap-2 text-xl font-semibold">
-        <span aria-hidden="true" className="inline-block h-2.5 w-2.5 rounded-full bg-accent" /> MonteCarlo Lab
+      <h1 className="display flex items-center gap-3 text-2xl">
+        <Mark /> MonteCarlo Lab
       </h1>
       <p className="mt-1 text-sm text-muted">{joining ? "Create an account with your invite code." : "Sign in to continue."}</p>
       <form onSubmit={submit} className="card mt-5 space-y-4 p-5 text-sm">
@@ -79,7 +79,7 @@ function SignIn({ onDone }: { onDone: (u: User) => void }) {
           <input className={cls} type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={joining ? 10 : undefined} autoComplete={joining ? "new-password" : "current-password"} />
         </label>
         {err && <div role="alert"><ErrorNote text={err} /></div>}
-        <button disabled={busy} className="w-full rounded-md bg-accent px-4 py-2 font-medium text-bg disabled:opacity-50">
+        <button disabled={busy} className="btn btn-primary w-full">
           {busy ? "One moment..." : joining ? "Create account" : "Sign in"}
         </button>
       </form>

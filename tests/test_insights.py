@@ -51,6 +51,34 @@ def test_key_status_never_returns_values(client, monkeypatch):
     assert r.json()["keys"] == {"alpaca_market_data": True} and "do-not-leak" not in r.text
 
 
+@pytest.mark.skipif(not HAVE_DATA, reason="stored 1-minute bars not available")
+def test_after_the_close_the_finished_session_is_used():
+    """Before the close nothing may include the session on screen; once it has ended, everything should."""
+    s = daymodel.sessions("SPY")
+    day, nxt = s[-6], s[-5]
+    clock = ReplayClock(day, start_minute=389.0)
+    clock.pause()
+    m = Market(clock)
+    before = sv.forecast(m, "SPY", "1d", "har_rv_iv", n=2048)
+    assert insights.yesterday("SPY", m.known_before())["session"] == str(s[-7].date())
+    assert insights.vix_view(m.known_before())["asof"] < str(day.date())
+    clock.seek(390)
+    after = sv.forecast(m, "SPY", "1d", "har_rv_iv", n=2048)
+    assert insights.yesterday("SPY", m.known_before())["session"] == str(day.date())
+    assert insights.vix_view(m.known_before())["asof"] == str(day.date())
+    old, new = (daymodel.day_inputs("SPY", d).normal["har_rv_iv"]["var_cc"] for d in (day, nxt))
+    assert before["member_variance"]["har_rv_iv"] == pytest.approx(old, rel=0.05) and old != new
+    assert after["member_variance"]["har_rv_iv"] == pytest.approx(new)
+    assert any("includes the session that just ended" in x for x in after["notes"])
+
+
+@pytest.mark.skipif(not HAVE_DATA, reason="stored 1-minute bars not available")
+def test_dollar_var_is_the_distance_to_the_five_percent_price(client):
+    f = client.get("/forecast/SPY", params={"horizon": "1m", "n": 4096}).json()
+    assert f["price"] - f["var95_usd_per_share"] == pytest.approx(f["price_quantiles"]["q0.05"], rel=1e-3)
+    assert f["es95_usd_per_share"] > f["var95_usd_per_share"]
+
+
 def test_vix_uses_only_completed_sessions(client):
     s = client.get("/status").json()["session"]
     v = client.get("/vix").json()

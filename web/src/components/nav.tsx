@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { clock, post } from "@/lib/api";
+import { clock, post, Status } from "@/lib/api";
 import { useAccount } from "./account";
 import { useMarket } from "./market-context";
+import { Mark } from "./ui";
 
 const LINKS = [
-  { href: "/", label: "Home" },
   { href: "/market", label: "Market" },
   { href: "/stock/SPY", label: "Stock" },
   { href: "/lab", label: "VR Lab" },
@@ -29,21 +29,21 @@ export function Nav() {
     if (el && menu.current) menu.current.scrollLeft = el.offsetLeft - menu.current.offsetLeft - 60;
   }, [path]);
   return (
-    <header className="sticky top-0 z-30 border-b border-border bg-bg/80 backdrop-blur">
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 md:px-6">
-        <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight">
-          <span aria-hidden="true" className="inline-block h-2.5 w-2.5 rounded-full bg-accent shadow-[0_0_12px_#38bdf8]" />
+    <header className="sticky top-0 z-30 border-b border-border bg-bg/85 backdrop-blur-md">
+      <div className="mx-auto flex max-w-[1360px] flex-wrap items-center gap-x-8 gap-y-1 px-4 pt-3 md:px-8 lg:pt-0">
+        <Link href="/" className="display flex items-center gap-2.5 text-[17px]">
+          <Mark />
           MonteCarlo Lab
         </Link>
-        <nav ref={menu} aria-label="Main" className="no-scrollbar order-last -mx-1 flex w-full gap-1 overflow-x-auto text-sm lg:order-none lg:mx-0 lg:w-auto">
+        <nav ref={menu} aria-label="Main" className="no-scrollbar order-last flex w-full gap-5 overflow-x-auto text-sm lg:order-none lg:w-auto">
           {LINKS.map((l) => {
-            const active = l.href === "/" ? path === "/" : path.startsWith(l.href.split("/").slice(0, 2).join("/"));
+            const active = path.startsWith(l.href.split("/").slice(0, 2).join("/"));
             return (
               <Link
                 key={l.href}
                 href={l.href}
                 aria-current={active ? "page" : undefined}
-                className={`shrink-0 rounded-md px-2.5 py-1.5 transition-colors ${active ? "bg-surface-2 text-text" : "text-muted hover:text-text"}`}
+                className={`shrink-0 border-b-2 py-2.5 transition-colors lg:py-4 ${active ? "border-accent text-text" : "border-transparent text-muted hover:text-text"}`}
               >
                 {l.label}
               </Link>
@@ -55,9 +55,7 @@ export function Nav() {
             <span className="rounded-md border border-down/50 bg-down/10 px-2 py-1 text-down-soft">
               API not reachable: start it with <code className="num">python -m mclab.api</code>
             </span>
-          ) : status?.replay ? (
-            user?.admin && replayControls()
-          ) : status ? (
+          ) : status && !status.replay ? (
             liveBadge()
           ) : null}
           {required && user && (
@@ -69,10 +67,7 @@ export function Nav() {
         </div>
       </div>
       {status?.replay && !apiDown && (
-        <div className="border-t border-gold/30 bg-gold/10 py-1 text-center text-xs font-medium tracking-wide text-gold">
-          {status.replay.label} - replayed 1-minute bars, {clock(status.minute)} New York ({status.replay.speed}x
-          {status.replay.paused ? ", paused" : ""})
-        </div>
+        <ReplayBar status={status} replay={status.replay} canControl={!!user?.admin} onChange={refreshStatus} />
       )}
       {!apiDown && status?.mode === "live" && liveNotices()}
     </header>
@@ -104,42 +99,43 @@ export function Nav() {
       </span>
     );
   }
-  function replayControls() {
-    return <ReplayBar onChange={refreshStatus} paused={!!status?.replay?.paused} speed={status?.replay?.speed ?? 1} />;
-  }
 }
 
-function ReplayBar({ onChange, paused, speed }: { onChange: () => void; paused: boolean; speed: number }) {
+/** The replayed day as a timeline: play, pause, change speed, or drag to any minute. */
+function ReplayBar({ status, replay, canControl, onChange }: { status: Status; replay: NonNullable<Status["replay"]>; canControl: boolean; onChange: () => void }) {
   const [busy, setBusy] = useState(false);
+  const [drag, setDrag] = useState<number | null>(null); // minute under the thumb while dragging
   const act = (body: object) => {
     setBusy(true);
     post("/replay", body)
       .then(onChange)
-      .finally(() => setBusy(false));
+      .catch(() => undefined)
+      .finally(() => { setBusy(false); setDrag(null); });
   };
+  const commit = () => { if (drag !== null) act({ minute: drag }); };
+  const at = drag ?? Math.min(Math.floor(status.minute), status.session_minutes);
+  const day = replay.label.replace(/^REPLAY:\s*/, "");
   return (
-    <div className="flex items-center gap-1" role="group" aria-label="Replay controls">
-      <button
-        className="rounded-md bg-surface-2 px-2 py-1 hover:bg-border disabled:opacity-50"
-        disabled={busy}
-        onClick={() => act({ action: paused ? "resume" : "pause" })}
-      >
-        {paused ? "Play" : "Pause"}
-      </button>
-      {[1, 10, 30, 60].map((s) => (
-        <button
-          key={s}
-          aria-pressed={speed === s}
-          className={`num rounded-md px-2 py-1 ${speed === s ? "bg-gold/20 text-gold" : "bg-surface-2 hover:bg-border"}`}
-          disabled={busy}
-          onClick={() => act({ speed: s })}
-        >
-          {s}x
-        </button>
-      ))}
-      <button className="rounded-md bg-surface-2 px-2 py-1 hover:bg-border" disabled={busy} onClick={() => act({ minute: 0 })}>
-        Restart
-      </button>
+    <div className="border-t border-gold/25 bg-gold/[0.07] text-xs">
+      <div className="mx-auto flex max-w-[1360px] flex-wrap items-center gap-x-4 gap-y-1 px-4 py-1.5 md:px-8" role="group" aria-label="Replay controls">
+        <span className="font-medium text-gold">Replay of {day}</span>
+        <span className="num text-text">{clock(at)} <span className="text-muted">New York{replay.paused ? ", paused" : ""}</span></span>
+        {canControl && (
+          <>
+            <input type="range" className="scrub order-last w-full md:order-none md:w-auto md:min-w-40 md:flex-1" min={0} max={status.session_minutes} step={1} value={at}
+              style={{ "--done": `${(100 * at) / status.session_minutes}%` } as React.CSSProperties}
+              aria-label="Time of day" aria-valuetext={clock(at)} title="Going back in time ends running advisor sessions"
+              onChange={(e) => setDrag(+e.target.value)} onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
+            <div className="ml-auto flex items-center gap-1 md:ml-0">
+              <button className="btn px-2.5 py-1" disabled={busy} onClick={() => act({ action: replay.paused ? "resume" : "pause" })}>{replay.paused ? "Play" : "Pause"}</button>
+              {[1, 10, 30, 60].map((s) => (
+                <button key={s} aria-pressed={replay.speed === s} disabled={busy} onClick={() => act({ speed: s })}
+                  className={`num rounded-md px-1.5 py-1 ${replay.speed === s ? "bg-gold/20 text-gold" : "text-muted hover:text-text"}`}>{s}x</button>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }

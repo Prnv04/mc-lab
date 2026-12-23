@@ -1,25 +1,28 @@
 @import "tailwindcss";
 
-/* "Market glow" design system (PLAN.md Section 9.1) */
+/* "Market glow" design system (PLAN.md Section 9.1).
+   White is what happened, violet-blue is what the model simulates, green and red only mean direction. */
 @theme {
   --color-bg: #0a0e13;
   --color-surface: #111821;
-  --color-surface-2: #16202b;
+  --color-surface-2: #17212c;
   --color-border: #1e2833;
+  --color-line: #2c3947;
   --color-text: #e6edf3;
-  --color-muted: #8b98a5;
+  --color-muted: #93a1af;
   --color-up: #16a34a;
   --color-up-soft: #4ade80;
   --color-down: #dc2626;
   --color-down-soft: #f87171;
-  --color-accent: #38bdf8;
+  --color-accent: #9db2ff;
   --color-gold: #fbbf24;
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains), ui-monospace, monospace;
 }
 
 html {
   color-scheme: dark;
+  scrollbar-color: var(--color-line) transparent;
 }
 
 html,
@@ -31,33 +34,116 @@ body {
 body {
   min-height: 100vh;
   font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
 }
 
-.num {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
+::selection {
+  background: rgb(157 178 255 / 0.3);
+}
+
+@layer base {
+  button:not(:disabled),
+  select,
+  summary {
+    cursor: pointer;
+  }
+  input,
+  select {
+    accent-color: var(--color-accent);
+  }
+}
+
+@layer components {
+  /* Headings use the wide cut of the text face; everything else stays at normal width. */
+  .display {
+    font-stretch: 116%;
+    font-weight: 600;
+    letter-spacing: -0.022em;
+    line-height: 1.08;
+    text-wrap: balance;
+  }
+
+  .num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+  }
+
+  .card {
+    background: color-mix(in srgb, var(--color-surface) 88%, transparent);
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+  }
+
+  /* A row of figures that share one panel, separated by hairlines at every width. */
+  .stats {
+    display: grid;
+    gap: 1px;
+    overflow: hidden;
+    background: var(--color-border);
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+  }
+  .stats > * {
+    background: var(--color-surface);
+  }
+
+  .field {
+    width: 100%;
+    min-height: 2.375rem;
+    border: 1px solid var(--color-line);
+    border-radius: 8px;
+    background: var(--color-bg);
+    padding: 0.375rem 0.625rem;
+    transition: border-color 0.15s;
+  }
+  .field:hover {
+    border-color: #40505f;
+  }
+
+  .btn {
+    border-radius: 8px;
+    background: var(--color-surface-2);
+    padding: 0.375rem 0.75rem;
+    transition: background-color 0.15s;
+  }
+  .btn:hover:not(:disabled) {
+    background: var(--color-line);
+  }
+  .btn:disabled {
+    opacity: 0.5;
+  }
+  .btn-primary {
+    background: var(--color-accent);
+    color: var(--color-bg);
+    font-weight: 600;
+    padding: 0.5rem 1.125rem;
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: #bccaff;
+  }
+
+  main tbody tr {
+    transition: background-color 0.12s;
+  }
+  main tbody tr:hover {
+    background: rgb(157 178 255 / 0.06);
+  }
 }
 
 /* Background glow: green when up on the day, red when down, slate when flat or closed.
    --glow-color and --glow-alpha are set from the selected stock's day change. */
 .glow {
   position: fixed;
-  inset: -20vh -10vw auto -10vw;
-  height: 80vh;
+  inset: 0;
   pointer-events: none;
   z-index: 0;
   background: radial-gradient(
-    ellipse at 50% 0%,
+    75vw 62vh at 50% -8vh,
     rgb(var(--glow-color, 100 116 139) / var(--glow-alpha, 0.12)),
-    transparent 65%
+    transparent 100%
   );
   transition: background 1.5s ease;
-}
-
-.card {
-  background: color-mix(in srgb, var(--color-surface) 92%, transparent);
-  border: 1px solid var(--color-border);
-  border-radius: 14px;
 }
 
 .flash-up {
@@ -84,6 +170,39 @@ body {
 @keyframes shimmer {
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
+}
+
+/* The replay clock: drag it to any minute of the day. */
+.scrub {
+  appearance: none;
+  height: 1.25rem;
+  background: transparent;
+  cursor: pointer;
+}
+.scrub::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--color-gold) var(--done, 0%), var(--color-line) var(--done, 0%));
+}
+.scrub::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--color-gold) var(--done, 0%), var(--color-line) var(--done, 0%));
+}
+.scrub::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--color-gold);
+}
+.scrub::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-gold);
 }
 
 :focus-visible {

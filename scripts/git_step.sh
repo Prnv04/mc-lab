@@ -17,7 +17,7 @@ git add -A
 if git diff --cached --quiet; then
   echo "nothing to commit"
 else
-  git commit -q -m "$MSG" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+  git commit -q -m "$MSG" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
 fi
 
 if ! git push -q origin main; then

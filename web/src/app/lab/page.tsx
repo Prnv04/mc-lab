@@ -4,9 +4,10 @@ import { useEffect, useMemo, useState } from "react";
 import type { EChartsOption } from "echarts";
 import { get, LabRow, postStream } from "@/lib/api";
 import { EChart } from "@/components/echart";
-import { Card, ErrorNote, Skeleton } from "@/components/ui";
+import { useMarket } from "@/components/market-context";
+import { Card, ErrorNote, PageHead, Skeleton } from "@/components/ui";
 
-const COLORS = ["#e6edf3", "#38bdf8", "#4ade80", "#fbbf24", "#f472b6", "#a78bfa", "#fb923c", "#2dd4bf"];
+const COLORS = ["#e6edf3", "#9db2ff", "#4ade80", "#f472b6", "#38bdf8", "#fb923c", "#2dd4bf", "#a3e635"]; // gold is kept for the exact value
 
 const PROBLEMS: Record<string, string> = {
   call_atm: "European call, at the money (GBM)",
@@ -40,7 +41,10 @@ const METHODS: Record<string, { name: string; idea: string; formula: string; fai
   mlqmc: { name: "Multilevel QMC", idea: "MLMC with Sobol points on every level.", formula: "MLMC + RQMC", fails: "Same as MLMC." },
 };
 
+const label = (m: string) => METHODS[m]?.name ?? m;
+
 export default function LabPage() {
+  const { apiDown } = useMarket();
   const [options, setOptions] = useState<Record<string, string[]> | null>(null);
   const [problem, setProblem] = useState("asian_arith");
   const [chosen, setChosen] = useState<string[]>(["antithetic", "control_variate", "rqmc_pca"]);
@@ -51,12 +55,13 @@ export default function LabPage() {
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
-    get<Record<string, string[]>>("/lab/options").then(setOptions).catch((e) => setErr(String(e.message ?? e)));
-  }, []);
+    if (apiDown) return;
+    get<Record<string, string[]>>("/lab/options").then((o) => { setOptions(o); setErr(null); }).catch((e) => setErr(String(e.message ?? e)));
+  }, [apiDown]);
 
   const avail = options?.[problem]?.filter((m) => m !== "plain_mc") ?? [];
   useEffect(() => {
-    setChosen((c) => c.filter((m) => avail.includes(m)));
+    if (options) setChosen((c) => c.filter((m) => avail.includes(m))); // before the list arrives, keep the defaults
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [problem, options]);
 
@@ -75,7 +80,7 @@ export default function LabPage() {
   };
 
   const last = rows[rows.length - 1];
-  const names = last?.methods.map((m) => m.method) ?? [];
+  const names = useMemo(() => rows[0]?.methods.map((m) => m.method) ?? [], [rows]);
 
   const conv = useMemo<EChartsOption | null>(() => {
     if (!rows.length) return null;
@@ -85,14 +90,14 @@ export default function LabPage() {
       const pts = rows.map((r) => r.methods.find((x) => x.method === m)!);
       const lo = pts.map((p) => (p.stderr != null ? p.mean - 1.96 * p.stderr : p.mean));
       const w = pts.map((p) => (p.stderr != null ? 2 * 1.96 * p.stderr : 0));
-      series.push({ name: m, type: "line", data: pts.map((p) => p.mean), symbol: "none", lineStyle: { color: c, width: 2 }, itemStyle: { color: c } });
+      series.push({ name: label(m), type: "line", data: pts.map((p) => p.mean), symbol: "none", lineStyle: { color: c, width: 2 }, itemStyle: { color: c } });
       series.push({ name: m + " band", type: "line", stack: m, data: lo, lineStyle: { opacity: 0 }, symbol: "none", tooltip: { show: false } });
       series.push({ name: m + " band", type: "line", stack: m, data: w, lineStyle: { opacity: 0 }, symbol: "none", areaStyle: { color: c, opacity: 0.12 }, tooltip: { show: false } });
     });
     if (last?.exact != null)
-      series.push({ name: "exact", type: "line", data: rows.map(() => last.exact), symbol: "none", lineStyle: { color: "#fbbf24", type: "dashed", width: 1 } });
+      series.push({ name: "Exact value", type: "line", data: rows.map(() => last.exact), symbol: "none", itemStyle: { color: "#fbbf24" }, lineStyle: { color: "#fbbf24", type: "dashed", width: 1 } });
     return {
-      legend: { data: [...names, ...(last?.exact != null ? ["exact"] : [])], formatter: (n) => METHODS[n]?.name ?? n },
+      legend: { data: [...names.map(label), ...(last?.exact != null ? ["Exact value"] : [])] },
       xAxis: { type: "category", name: "replications", nameLocation: "middle", nameGap: 24, data: rows.map((r) => r.replication) },
       yAxis: { type: "value", scale: true },
       tooltip: { trigger: "axis", valueFormatter: (v) => Number(v).toPrecision(6) },
@@ -111,54 +116,51 @@ export default function LabPage() {
     const step = (hi - lo) / nb || 1;
     const mids = Array.from({ length: nb }, (_, i) => lo + (i + 0.5) * step);
     return {
-      legend: { data: Object.keys(vals), formatter: (n) => METHODS[n]?.name ?? n },
+      legend: { data: Object.keys(vals).map(label) },
       xAxis: { type: "category", data: mids.map((m) => m.toPrecision(5)), axisLabel: { interval: 5 } },
       yAxis: { type: "value", name: "replications", nameLocation: "middle", nameGap: 34 },
       series: Object.entries(vals).map(([m, v], k) => {
         const counts = new Array(nb).fill(0);
         v.forEach((x) => counts[Math.min(nb - 1, Math.floor((x - lo) / step))]++);
-        return { name: m, type: "bar", data: counts, itemStyle: { color: COLORS[names.indexOf(m) % COLORS.length], opacity: 0.75 }, barGap: "-100%" };
+        return { name: label(m), type: "bar", data: counts, itemStyle: { color: COLORS[names.indexOf(m) % COLORS.length], opacity: 0.75 }, barGap: "-100%" };
       }),
     };
   }, [rows, names]);
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Variance-reduction lab</h1>
-        <p className="mt-1 max-w-3xl text-sm text-muted">
+      <PageHead title="Variance-reduction lab">
           Every method gets the same number of paths per replication. Narrower bands mean less simulation error; the
           gain column also charges each method for its compute time, so a method has to be cheaper to run, not just
           less noisy, to win.
-        </p>
-      </div>
+      </PageHead>
       {err && <ErrorNote text={err} />}
 
-      <Card title="Race at equal cost">
+      <Card title="Set up a race">
         <div className="grid gap-4 md:grid-cols-[1fr_2fr]">
           <div className="space-y-3 text-sm">
             <label className="block">
               <span className="mb-1 block text-xs text-muted">Payoff</span>
-              <select value={problem} onChange={(e) => setProblem(e.target.value)} className="w-full rounded-md border border-border bg-surface-2 px-2 py-1.5">
+              <select value={problem} onChange={(e) => setProblem(e.target.value)} className="field">
                 {Object.keys(options ?? PROBLEMS).map((p) => <option key={p} value={p}>{PROBLEMS[p] ?? p}</option>)}
               </select>
             </label>
             <div className="grid grid-cols-2 gap-3">
               <label className="block">
                 <span className="mb-1 block text-xs text-muted">Paths per replication</span>
-                <select value={nPaths} onChange={(e) => setNPaths(+e.target.value)} className="num w-full rounded-md border border-border bg-surface-2 px-2 py-1.5">
+                <select value={nPaths} onChange={(e) => setNPaths(+e.target.value)} className="field num">
                   {[1024, 4096, 16384].map((n) => <option key={n} value={n}>{n.toLocaleString()}</option>)}
                 </select>
               </label>
               <label className="block">
                 <span className="mb-1 block text-xs text-muted">Replications</span>
-                <select value={nRep} onChange={(e) => setNRep(+e.target.value)} className="num w-full rounded-md border border-border bg-surface-2 px-2 py-1.5">
+                <select value={nRep} onChange={(e) => setNRep(+e.target.value)} className="field num">
                   {[10, 30, 60].map((n) => <option key={n} value={n}>{n}</option>)}
                 </select>
               </label>
             </div>
-            <button onClick={race} disabled={running || !chosen.length} className="w-full rounded-md bg-accent px-3 py-2 font-medium text-bg disabled:opacity-50">
-              {running ? `Racing... ${rows.length}/${nRep}` : "Race at equal cost"}
+            <button onClick={race} disabled={running || !chosen.length} className="btn btn-primary w-full">
+              {running ? `Racing... ${rows.length} of ${nRep}` : "Start the race"}
             </button>
             <p className="text-xs text-muted">Plain Monte Carlo always runs as the baseline.</p>
           </div>
@@ -209,7 +211,7 @@ export default function LabPage() {
                     <td>{m.mean.toPrecision(6)}</td>
                     <td>{m.stderr != null ? m.stderr.toExponential(2) : "-"}</td>
                     <td>{m.var_ratio != null ? fmtx(m.var_ratio) : "-"}</td>
-                    <td className={m.gain != null && m.gain > 1 ? "text-up-soft" : m.gain != null ? "text-down-soft" : ""}>{m.gain != null ? fmtx(m.gain) : "-"}</td>
+                    <td className={m.method === "plain_mc" ? "" : m.gain != null && m.gain > 1 ? "text-up-soft" : m.gain != null ? "text-down-soft" : ""}>{m.gain != null ? fmtx(m.gain) : "-"}</td>
                     <td>{m.seconds.toFixed(2)}</td>
                   </tr>
                 ))}
@@ -223,10 +225,10 @@ export default function LabPage() {
         </Card>
       )}
 
-      <section className="grid gap-3 md:grid-cols-2 lg:grid-cols-3" aria-label="How each method works">
+      <section className="grid gap-x-10 gap-y-8 pt-6 md:grid-cols-2 lg:grid-cols-3" aria-label="How each method works">
         {["plain_mc", ...chosen].map((m) => METHODS[m] && (
-          <div key={m} className="card p-4 text-sm">
-            <h3 className="mb-1 font-medium">{METHODS[m].name}</h3>
+          <div key={m} className="border-t border-line pt-4 text-sm">
+            <h3 className="mb-1 text-base font-semibold">{METHODS[m].name}</h3>
             <p className="text-muted">{METHODS[m].idea}</p>
             <p className="num mt-2 text-xs text-accent">{METHODS[m].formula}</p>
             <p className="mt-2 text-xs text-muted"><span className="text-down-soft">When it fails:</span> {METHODS[m].fails}</p>
